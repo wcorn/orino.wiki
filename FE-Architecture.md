@@ -1,5 +1,7 @@
 # FE 코드 아키텍처
 
+React 프론트엔드 프로젝트 구조를 정의한다. 모든 FE 모듈은 이 아키텍처를 따른다.
+
 ## 1. 기술 스택
 
 | 영역 | 선택 | 버전 |
@@ -25,20 +27,12 @@ fe/src/
 │   └── providers.tsx
 │
 ├── features/                   # 도메인별 모듈
-│   ├── auth/                   # 인증
-│   │   ├── api/                # API 호출 함수
-│   │   ├── components/         # 도메인 컴포넌트
-│   │   ├── hooks/              # 도메인 훅
-│   │   ├── store/              # Zustand 스토어 (필요 시)
-│   │   └── types/              # 도메인 타입
-│   ├── calendar/               # 캘린더 뷰
-│   ├── goal/                   # 목표
-│   ├── material/               # 학습 자료
-│   ├── routine/                # 루틴
-│   ├── todo/                   # 할 일
-│   ├── review/                 # 복습
-│   ├── dashboard/              # 대시보드
-│   └── settings/               # 설정
+│   └── {domain}/
+│       ├── api/                # API 호출 함수 (TanStack Query 훅)
+│       ├── components/         # 도메인 컴포넌트
+│       ├── hooks/              # 도메인 훅
+│       ├── store/              # Zustand 스토어 (필요 시)
+│       └── types/              # 도메인 타입
 │
 ├── shared/                     # 공통 모듈
 │   ├── api/                    # Axios 인스턴스, 인터셉터
@@ -48,16 +42,7 @@ fe/src/
 │   └── types/                  # 공통 타입
 │
 ├── pages/                      # 페이지 컴포넌트 (라우트 단위)
-│   ├── CalendarPage.tsx
-│   ├── DashboardPage.tsx
-│   ├── GoalPage.tsx
-│   ├── GoalDetailPage.tsx
-│   ├── MaterialPage.tsx
-│   ├── MaterialDetailPage.tsx
-│   ├── RoutinePage.tsx
-│   ├── TodoPage.tsx
-│   ├── SettingsPage.tsx
-│   └── LoginPage.tsx
+│   └── {Domain}Page.tsx
 │
 └── main.tsx
 ```
@@ -69,6 +54,12 @@ fe/src/
 - `pages/`는 라우트 진입점만 담당하고, 실제 UI는 `features/` 컴포넌트를 조합한다
 - 파일이 1~2개뿐인 feature는 하위 폴더 없이 플랫하게 둬도 된다
 
+### 새 도메인 추가 시
+
+1. `features/{domain}/` 디렉토리 생성 (api, components, types 등 필요한 하위 폴더)
+2. `pages/{Domain}Page.tsx` 페이지 컴포넌트 생성
+3. `app/router.tsx`에 라우트 등록
+
 ## 3. 상태 관리 전략
 
 ### 서버 상태: TanStack Query
@@ -76,27 +67,24 @@ fe/src/
 API로 가져오는 모든 데이터는 TanStack Query로 관리한다.
 
 ```
-features/calendar/api/useCalendarDaily.ts  → useQuery
-features/goal/api/useGoals.ts              → useQuery
-features/calendar/api/useCompleteBlock.ts  → useMutation + invalidate
+features/{domain}/api/
+├── use{Domain}s.ts          # 목록 조회 (useQuery)
+├── use{Domain}.ts           # 상세 조회 (useQuery)
+├── useCreate{Domain}.ts     # 생성 (useMutation)
+├── useUpdate{Domain}.ts     # 수정 (useMutation)
+├── useDelete{Domain}.ts     # 삭제 (useMutation)
 ```
 
-- 쿼리 키 컨벤션: `[domain, ...params]` (e.g., `['calendar', 'daily', date]`)
+- 쿼리 키 컨벤션: `[domain, ...params]`
 - 뮤테이션 성공 시 관련 쿼리 자동 무효화
 
 ### 클라이언트 상태: Zustand
 
 UI 상태만 Zustand로 관리한다.
 
-| 상태 | 예시 |
-|------|------|
-| 선택된 날짜 | `selectedDate` |
-| 캘린더 뷰 모드 | `viewMode: 'daily' \| 'weekly' \| 'monthly'` |
-| 모달 열림/닫힘 | `feedbackModalOpen` |
-| 인증 토큰 | `accessToken` (메모리 저장) |
-
 - 스토어를 도메인별로 분리하되 가볍게 유지한다
 - 서버 데이터를 Zustand에 복제하지 않는다
+- 인증 토큰은 메모리에 저장한다 (localStorage 사용 안 함)
 
 ## 4. API 클라이언트
 
@@ -111,53 +99,27 @@ shared/api/
 - 요청 인터셉터: Access Token을 Authorization 헤더에 자동 첨부
 - 응답 인터셉터: 401 → /api/auth/reissue 호출 → 성공 시 원래 요청 재시도, 실패 시 /login 이동
 
-### API 함수 컨벤션
-
-```
-features/{domain}/api/
-├── use{Domain}s.ts          # 목록 조회 (useQuery)
-├── use{Domain}.ts           # 상세 조회 (useQuery)
-├── useCreate{Domain}.ts     # 생성 (useMutation)
-├── useUpdate{Domain}.ts     # 수정 (useMutation)
-├── useDelete{Domain}.ts     # 삭제 (useMutation)
-```
-
 ## 5. 라우팅
 
 React Router v7으로 구성한다.
 
-| 경로 | 페이지 | 인증 |
-|------|--------|------|
-| `/login` | LoginPage | 불필요 (PublicRoute) |
-| `/` | CalendarPage (일간) | 필요 |
-| `/weekly` | CalendarPage (주간) | 필요 |
-| `/monthly` | CalendarPage (월간) | 필요 |
-| `/dashboard` | DashboardPage | 필요 |
-| `/goals` | GoalPage | 필요 |
-| `/goals/:id` | GoalDetailPage | 필요 |
-| `/materials` | MaterialPage | 필요 |
-| `/materials/:id` | MaterialDetailPage | 필요 |
-| `/routines` | RoutinePage | 필요 |
-| `/todos` | TodoPage | 필요 |
-| `/settings` | SettingsPage | 필요 |
-
 - `PrivateRoute`: 미인증 → `/login` 리다이렉트
 - `PublicRoute`: 인증됨 → `/` 리다이렉트
+- 라우트 추가 시 `app/router.tsx`에 등록
 
 ## 6. 스타일링
 
 ### Tailwind CSS
 
 - 디자인 토큰(색상, 간격, 폰트)을 Tailwind 설정에 정의
-- 블록 유형별 색상을 Tailwind 커스텀 색상으로 등록
 
 ### shadcn/ui
 
-- Button, Input, Dialog, Select, DropdownMenu 등 기본 UI 컴포넌트 사용
+- 기본 UI 컴포넌트(Button, Input, Dialog 등)는 shadcn/ui 사용
 - `shared/components/ui/`에 배치
-- 캘린더 타임라인, 히트맵 등 도메인 특화 컴포넌트는 직접 구현
+- 도메인 특화 컴포넌트는 `features/{domain}/components/`에서 직접 구현
 
-## 7. 선택 근거 요약
+## 7. 선택 근거
 
 | 결정 | 대안 | 선택 이유 |
 |------|------|----------|
