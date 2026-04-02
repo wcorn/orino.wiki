@@ -11,6 +11,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 ### BE
 
 - [코드 아키텍처](BE-Architecture)
+- [에러 처리 컨벤션](BE-Error-Convention)
 - [테스트 전략](Test-Strategy)
 
 ### FE
@@ -21,6 +22,12 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 ### Infra
 
 - [인프라 아키텍처](Infra-Architecture)
+- [CI/CD 파이프라인](CICD-Pipeline)
+- [환경 설정 가이드](Environment-Config)
+
+### 공통
+
+- [코딩 컨벤션](Coding-Convention)
 
 ## 모듈 1: 인증
 
