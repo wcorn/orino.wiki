@@ -573,7 +573,18 @@ Base URL: `/api`
 
 | Phase | API |
 |-------|-----|
-| 1 | categories, goals, fixed-schedules, routines (기본), todos, materials, calendar/daily, preferences |
+| 1a | categories, goals, milestones, fixed-schedules, routines (CRUD + check), todos, materials (CRUD + units + allocation + review-config), preferences, priority-rules |
+| 1b | calendar/daily, calendar/blocks/{blockId}/complete |
 | 2 | reviews/feedback, calendar/weekly, calendar/monthly, rescheduling, calendar/blocks/postpone |
 | 3 | dashboard (summary, streaks, heatmap, statistics), reflections |
 | 4 | Google Calendar 연동 API, 학습 자료 OCR/URL 파싱 API, 알림 API |
+
+### Phase 정의
+
+| Phase | 설명 |
+|-------|------|
+| 1a | 모든 엔티티 CRUD. 스케줄링 엔진 없이 데이터만 관리한다 |
+| 1b | 스케줄링 엔진 + 일간 캘린더. 블록 완료, dirty flag, 데드라인 역산 포함 |
+| 2 | 복습 피드백/놓침 처리, 리스케줄링, 주간/월간 캘린더 |
+| 3 | 대시보드, 통계, 일일 회고 |
+| 4 | 외부 연동 (Google Calendar, OCR/URL, 알림) |
