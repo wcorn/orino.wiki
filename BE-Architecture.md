@@ -1,13 +1,13 @@
 # BE 코드 아키텍처
 
-## 1. 설계 원칙
+Spring Boot 멀티모듈 프로젝트 구조를 정의한다. 모든 BE 모듈은 이 아키텍처를 따른다.
 
-우아한형제들 멀티모듈 5계층을 Orino 규모에 맞게 적용한다.
+## 1. 설계 원칙
 
 | 원칙 | 설명 |
 |------|------|
 | 인프라 단위 분리 | 도메인 모듈은 하나의 인프라(RDB or Redis)만 책임진다 |
-| 의존성 방향 | app → core/domain → common. 역방향 금지 |
+| 의존성 단방향 | app → core/domain → common. 역방향 금지 |
 | 공통 모듈 최소화 | common은 순수 Java 타입만. Spring 의존성 없음 |
 | 비즈니스 분리 | 도메인 모듈은 서비스 비즈니스를 모른다. 비즈니스 조합은 app에서 |
 
@@ -31,15 +31,17 @@ be/
 
 순수 Java만 사용한다. Spring 의존성 없음.
 
+**포함 대상**: 응답/에러 타입, 공통 enum, 유틸리티
+
 ```
 ds.project.orino.common/
 ├── response/
-│   ├── ApiResponse.java                # 성공 응답 래퍼
-│   └── CustomResponseCode.java         # 성공 코드 enum
+│   ├── ApiResponse.java
+│   └── CustomResponseCode.java
 └── exception/
-    ├── CustomException.java            # 커스텀 예외
-    ├── ErrorCode.java                  # 에러 코드 enum
-    └── ErrorResponse.java              # 에러 응답 DTO
+    ├── CustomException.java
+    ├── ErrorCode.java
+    └── ErrorResponse.java
 ```
 
 ```gradle
@@ -53,41 +55,19 @@ dependencies {
 
 JPA Entity, Repository, JPA 설정을 관리한다. **서비스 비즈니스를 모른다.**
 
+**포함 대상**: Entity, JPA Repository, JPA Config
+
+각 도메인은 `entity/`, `repository/` 하위 패키지로 구성한다.
+
 ```
 ds.project.orino.domain/
 ├── config/
 │   └── JpaAuditingConfig.java
-├── member/
-│   ├── entity/Member.java
-│   └── repository/MemberRepository.java
-└── planner/
-    ├── category/
-    │   ├── entity/
-    │   └── repository/
-    ├── goal/
-    │   ├── entity/
-    │   └── repository/
-    ├── schedule/
-    │   ├── entity/
-    │   └── repository/
-    ├── routine/
-    │   ├── entity/
-    │   └── repository/
-    ├── todo/
-    │   ├── entity/
-    │   └── repository/
-    ├── material/
-    │   ├── entity/
-    │   └── repository/
-    ├── review/
-    │   ├── entity/
-    │   └── repository/
-    ├── calendar/
-    │   ├── entity/
-    │   └── repository/
-    └── preference/
-        ├── entity/
-        └── repository/
+└── {도메인}/
+    ├── entity/
+    │   └── {Entity}.java
+    └── repository/
+        └── {Entity}Repository.java
 ```
 
 ```gradle
@@ -103,10 +83,12 @@ dependencies {
 
 Redis 오퍼레이션만 담당한다. RDB를 모른다.
 
+**포함 대상**: Redis Repository, Redis 관련 설정
+
 ```
 ds.project.orino.redis/
-└── auth/
-    └── RefreshTokenRepository.java
+└── {도메인}/
+    └── {Name}Repository.java
 ```
 
 ```gradle
@@ -120,6 +102,8 @@ dependencies {
 ### 3.4 orino-core-web — 내부 모듈 (Web 인프라)
 
 Web, Security, JWT, Swagger 등 횡단 관심사를 담당한다. **도메인/어플리케이션 비즈니스를 모른다.**
+
+**포함 대상**: Security 설정, JWT 처리, 예외 핸들러, Swagger 설정
 
 ```
 ds.project.orino.core/
@@ -149,52 +133,23 @@ dependencies {
 
 ### 3.5 orino-app-api — 어플리케이션 모듈
 
-하위 모듈을 조립하여 실행 가능한 API 서버를 완성한다. Controller, Application Service, DTO가 여기에 위치한다.
+하위 모듈을 조립하여 실행 가능한 API 서버를 완성한다.
+
+**포함 대상**: Controller, Application Service, DTO, application.yml
+
+각 도메인은 `controller/`, `service/`, `dto/` 하위 패키지로 구성한다.
 
 ```
 ds.project.orino/
-├── OrinoApplication.java               # @SpringBootApplication (베이스 패키지)
-├── auth/
-│   ├── controller/AuthController.java
-│   ├── service/AuthService.java         # Member(RDB) + RefreshToken(Redis) + JWT 조합
-│   └── dto/
-│       ├── LoginRequest.java
-│       └── TokenResponse.java
-└── planner/
-    ├── goal/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    ├── calendar/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    ├── scheduling/
-    │   └── engine/
-    ├── routine/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    ├── todo/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    ├── material/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    ├── review/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    ├── dashboard/
-    │   ├── controller/
-    │   ├── service/
-    │   └── dto/
-    └── preference/
-        ├── controller/
-        ├── service/
-        └── dto/
+├── OrinoApplication.java           # @SpringBootApplication (베이스 패키지)
+└── {도메인}/
+    ├── controller/
+    │   └── {Domain}Controller.java
+    ├── service/
+    │   └── {Domain}Service.java
+    └── dto/
+        ├── {Name}Request.java
+        └── {Name}Response.java
 ```
 
 ```gradle
@@ -224,16 +179,18 @@ dependencies {
 ## 4. 의존성 그래프
 
 ```
-orino-app-api  ──────────────────────────────────────┐
-  │ (implementation)                                  │
-  ├── orino-core-web ── (api) ── orino-common         │
-  ├── orino-domain-rdb ── (api) ── orino-common       │
-  └── orino-domain-redis ── (api) ── orino-common ────┘
-
-의존 방향: app → core/domain → common (단방향)
-core ↔ domain 간 의존 없음
-domain-rdb ↔ domain-redis 간 의존 없음
+orino-app-api
+  │ (implementation)
+  ├── orino-core-web ── (api) ── orino-common
+  ├── orino-domain-rdb ── (api) ── orino-common
+  └── orino-domain-redis ── (api) ── orino-common
 ```
+
+**규칙**:
+- 의존 방향: app → core/domain → common (단방향)
+- core ↔ domain 간 의존 없음
+- domain-rdb ↔ domain-redis 간 의존 없음
+- 하위 모듈은 `api`로 common을 노출하고, app은 `implementation`으로 하위 모듈을 참조
 
 ## 5. 루트 Gradle 설정
 
@@ -300,51 +257,30 @@ subprojects {
 
 `OrinoApplication`이 `ds.project.orino` 패키지에 위치하므로, 하위 모듈의 모든 `@Component`가 자동 스캔된다. 별도 `@ComponentScan` 설정이 필요 없다.
 
-## 7. Application Service vs Domain 분리 기준
+## 7. 코드 배치 기준
 
-| 구분 | 위치 | 역할 | 예시 |
-|------|------|------|------|
-| Entity/Repository | domain-rdb, domain-redis | 단일 인프라 CRUD, 도메인 규칙 | `Member`, `MemberRepository` |
-| Application Service | app-api | 여러 도메인 조합, 비즈니스 유스케이스 | `AuthService`(Member + RefreshToken + JWT) |
-| Controller | app-api | HTTP 요청/응답 매핑 | `AuthController` |
-| DTO | app-api | 요청/응답 직렬화 | `LoginRequest`, `TokenResponse` |
+### 판단 기준: "이 코드가 둘 이상의 인프라/도메인을 알아야 하는가?"
 
-핵심 판단 기준: **"이 코드가 둘 이상의 인프라/도메인을 알아야 하는가?"**
-- Yes → app-api (Application Service)
-- No → domain 모듈
+| 구분 | 위치 | 역할 |
+|------|------|------|
+| Entity, Repository | domain-rdb 또는 domain-redis | 단일 인프라 CRUD, 도메인 규칙 |
+| Application Service | app-api | 여러 도메인 조합, 비즈니스 유스케이스 |
+| Controller | app-api | HTTP 요청/응답 매핑 |
+| DTO (Request/Response) | app-api | API 직렬화 |
+| 횡단 관심사 (Security, JWT 등) | core-web | 비즈니스 무관한 인프라 |
+| 공통 타입 (응답, 에러, enum) | common | 순수 Java, Spring 무관 |
 
-## 8. 기존 코드 매핑
+### 새 도메인 추가 시
 
-현재 단일 모듈 → 멀티모듈 이동 경로:
+1. `orino-domain-rdb`에 `{도메인}/entity/`, `{도메인}/repository/` 패키지 추가
+2. Redis가 필요하면 `orino-domain-redis`에도 추가
+3. `orino-app-api`에 `{도메인}/controller/`, `{도메인}/service/`, `{도메인}/dto/` 패키지 추가
 
-| 현재 위치 | 이동 대상 |
-|-----------|----------|
-| `common/response/` | **orino-common** `common.response` |
-| `common/response/exception/` | **orino-common** `common.exception` |
-| `config/jpa/JpaAuditingConfig` | **orino-domain-rdb** `domain.config` |
-| `config/jwt/*` | **orino-core-web** `core.jwt` |
-| `config/security/*` | **orino-core-web** `core.security` |
-| `config/openapi/*` | **orino-core-web** `core.web` |
-| `domain/member/entity,repository` | **orino-domain-rdb** `domain.member` |
-| `domain/auth/repository(Redis)` | **orino-domain-redis** `redis.auth` |
-| `domain/auth/controller,service,dto` | **orino-app-api** `auth` |
-
-## 9. FE 구조와의 대칭
-
-| FE (Feature-based) | BE (Multi-Module) |
-|---------------------|-------------------|
-| `features/auth/` | `app-api: auth/` |
-| `features/goal/` | `app-api: planner/goal/` + `domain-rdb: planner/goal/` |
-| `features/calendar/` | `app-api: planner/calendar/` + `domain-rdb: planner/calendar/` |
-| `features/routine/` | `app-api: planner/routine/` + `domain-rdb: planner/routine/` |
-| `shared/` | `orino-common/` + `orino-core-web/` |
-
-## 10. 선택 근거
+## 8. 선택 근거
 
 | 결정 | 대안 | 선택 이유 |
 |------|------|----------|
 | 5개 모듈 | 3개(common+domain+app) | 인프라 분리(RDB/Redis)와 횡단관심사 분리로 의존성 최적화 |
-| 도메인을 RDB/Redis 분리 | 단일 domain 모듈 | "하나의 모듈 = 하나의 인프라" 원칙. 향후 Redis 불필요 모듈 추가 시 불필요한 의존 방지 |
+| 도메인을 RDB/Redis 분리 | 단일 domain 모듈 | "하나의 모듈 = 하나의 인프라" 원칙. Redis 불필요 모듈 추가 시 불필요한 의존 방지 |
 | core-web이 domain을 모름 | core-web → domain 의존 | JWT 필터가 memberId만 파싱하고 DB 조회 안 함. 도메인 무관하게 재사용 가능 |
-| scheduling engine을 app-api에 배치 | 별도 모듈 | 여러 도메인을 조합하는 Application Service. 1인 개발이므로 모듈 과분리 방지 |
 | 공통 모듈 순수 Java | Spring 포함 | 공통 모듈의 저주 방지. 의존성 덩어리, 불필요한 AutoConfiguration 차단 |
