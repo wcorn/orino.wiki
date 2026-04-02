@@ -20,6 +20,8 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 ### Infra
 
+- [인프라 아키텍처](Infra-Architecture)
+
 ## 모듈 1: 인증
 
 - [시스템 아키텍처](Architecture)
