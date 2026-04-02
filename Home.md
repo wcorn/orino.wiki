@@ -4,10 +4,21 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 ## 공통 문서
 
+### 기획
+
 - [PRD](PRD)
-- [BE 코드 아키텍처](BE-Architecture)
-- [FE 코드 아키텍처](FE-Architecture)
+
+### BE
+
+- [코드 아키텍처](BE-Architecture)
 - [테스트 전략](Test-Strategy)
+
+### FE
+
+- [코드 아키텍처](FE-Architecture)
+- [테스트 전략](Test-Strategy)
+
+### Infra
 
 ## 모듈 1: 인증
 
