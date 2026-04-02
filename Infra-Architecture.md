@@ -130,37 +130,12 @@ Pod (Istio sidecar 자동 주입)
 
 ## 6. CI/CD 파이프라인
 
-### CI (Pull Request)
+상세: [CI/CD 파이프라인](CICD-Pipeline)
 
 ```
-PR (be/** 또는 fe/** 변경)
-    ↓
-GitHub Actions
-    ├── BE: gradlew build (컴파일 + 테스트)
-    ├── FE: lint → build
-    └── Infra: yamllint → helm lint → kubeconform
+PR → CI (빌드/테스트/린트) → 머지 → CD (이미지 빌드 → GHCR)
+    → Image Updater (digest 감지 → Git 커밋) → ArgoCD (클러스터 동기화)
 ```
-
-### CD (Push to main)
-
-```
-main 머지
-    ↓
-GitHub Actions: Docker 이미지 빌드 → GHCR push (SHA + latest 태그)
-    ↓
-ArgoCD Image Updater: GHCR에서 새 이미지 감지
-    ↓
-이미지 digest를 Git에 커밋
-    ↓
-ArgoCD: Git 변경 감지 → 클러스터 동기화
-    ↓
-Rolling Update (health probe 기반)
-```
-
-### 이미지 업데이트 전략
-
-- `updateStrategy: digest` — latest 태그의 SHA256 digest 변경을 추적
-- Image Updater가 감지 후 Helm values의 image.tag를 자동 업데이트
 
 ## 7. 시크릿 관리
 

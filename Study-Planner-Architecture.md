@@ -22,40 +22,42 @@
 
 기존 인증 모듈과 동일한 인프라(MySQL, Redis, K8s)를 공유한다.
 
-## 2. 백엔드 모듈 구조
+## 2. 백엔드 패키지 구조
+
+멀티모듈 구조는 [BE 코드 아키텍처](BE-Architecture)를 따른다. Study Planner가 추가하는 패키지는 아래와 같다.
+
+**orino-domain-rdb** (`ds.project.orino.domain.planner/`):
 
 ```
-ds.project.orino
-├── common/                     # (기존) 공통
-│   └── response/
-├── config/                     # (기존) 설정
-│   ├── jpa/
-│   └── openapi/
-├── auth/                       # (기존) 인증 모듈
-│
-└── planner/                    # Study Planner 모듈
-    ├── category/               # 카테고리
-    │   ├── controller/
-    │   ├── service/
-    │   ├── repository/
-    │   ├── entity/
-    │   └── dto/
-    ├── goal/                   # 목표 + 마일스톤
-    ├── schedule/               # 고정 일정
-    ├── routine/                # 루틴/습관
-    ├── todo/                   # 할 일
-    ├── material/               # 학습 자료 + 학습 단위
-    ├── review/                 # 복습
-    ├── scheduling/             # 자동 스케줄링 엔진
-    │   ├── engine/             # 엔진 코어
-    │   ├── strategy/           # 우선순위/배치 전략
-    │   └── dto/
-    ├── calendar/               # 캘린더 뷰 API
-    ├── dashboard/              # 대시보드/통계
-    └── preference/             # 사용자 설정 (스케줄링 선호)
+planner/
+├── category/                   # 카테고리
+├── goal/                       # 목표 + 마일스톤
+├── schedule/                   # 고정 일정
+├── routine/                    # 루틴/습관
+├── todo/                       # 할 일
+├── material/                   # 학습 자료 + 학습 단위
+├── review/                     # 복습
+├── calendar/                   # 일간 스케줄 + 블록
+└── preference/                 # 사용자 설정
 ```
 
-각 하위 모듈은 `controller → service → repository` 레이어 구조를 따른다.
+**orino-app-api** (`ds.project.orino.planner/`):
+
+```
+planner/
+├── category/                   # controller, service, dto
+├── goal/
+├── schedule/
+├── routine/
+├── todo/
+├── material/
+├── review/
+├── scheduling/                 # 스케줄링 엔진 (Application Service)
+│   └── engine/
+├── calendar/
+├── dashboard/
+└── preference/
+```
 
 ## 3. 스케줄링 엔진
 
@@ -298,36 +300,18 @@ for each item in prioritized_items:
 
 ## 7. 프론트엔드 구조
 
+폴더 구조는 [FE 코드 아키텍처](FE-Architecture)를 따른다. Study Planner가 추가하는 feature 모듈:
+
 ```
-fe/src/
-├── api/                    # API 클라이언트
-│   ├── axios.ts            # (기존) Axios 설정
-│   ├── goal.ts
-│   ├── schedule.ts
-│   ├── routine.ts
-│   ├── todo.ts
-│   ├── material.ts
-│   ├── review.ts
-│   ├── calendar.ts
-│   └── dashboard.ts
-├── components/
-│   ├── calendar/           # 캘린더 뷰 컴포넌트
-│   │   ├── DailyView/
-│   │   ├── WeeklyView/
-│   │   └── MonthlyView/
-│   ├── scheduling/         # 스케줄 블록, 타임라인
-│   ├── dashboard/          # 대시보드 위젯
-│   └── common/             # 공통 UI
-├── pages/
-│   ├── CalendarPage/
-│   ├── DashboardPage/
-│   ├── GoalPage/
-│   ├── MaterialPage/
-│   ├── RoutinePage/
-│   ├── TodoPage/
-│   └── SettingsPage/
-├── hooks/                  # 커스텀 훅
-└── store/                  # 상태 관리
+features/
+├── calendar/       # 캘린더 뷰 (일간/주간/월간)
+├── goal/           # 목표 + 마일스톤
+├── material/       # 학습 자료
+├── routine/        # 루틴/습관
+├── todo/           # 할 일
+├── review/         # 복습
+├── dashboard/      # 대시보드/통계
+└── settings/       # 사용자 설정
 ```
 
 ### 캘린더 뷰 렌더링
@@ -406,5 +390,5 @@ Client                         Backend
 | 완료 블록 처리 | 재생성 시 완료 블록 고정 | 사용자가 이미 한 것을 뒤바꾸지 않음 |
 | 과거 스케줄 | 재생성 안 함 | 과거는 기록용, 변경할 이유 없음 |
 | 복습 주기 | DB에 개별 레코드 저장 | 각 회차별 상태 추적, 피드백 반영 |
-| Redis 용도 | 인증 토큰 (기존) | 단일 사용자이므로 스케줄 캐싱 불필요 |
+| Redis 용도 | 인증 토큰만 사용 ([인증 모듈](Architecture) 참조) | 단일 사용자이므로 스케줄 캐싱 불필요 |
 | 외부 연동 | Google Calendar API (Phase 4) | OAuth2 + REST API |
