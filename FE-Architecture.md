@@ -66,6 +66,8 @@ fe/src/
 
 API로 가져오는 모든 데이터는 TanStack Query로 관리한다.
 
+#### 파일 구조
+
 ```
 features/{domain}/api/
 ├── use{Domain}s.ts          # 목록 조회 (useQuery)
@@ -75,8 +77,161 @@ features/{domain}/api/
 ├── useDelete{Domain}.ts     # 삭제 (useMutation)
 ```
 
-- 쿼리 키 컨벤션: `[domain, ...params]`
-- 뮤테이션 성공 시 관련 쿼리 자동 무효화
+예시: `features/categories/api/useCategories.ts`, `useCreateCategory.ts`, `useUpdateCategory.ts`, `useDeleteCategory.ts`
+
+#### Query Key 컨벤션
+
+```typescript
+// 도메인 목록
+['categories']
+['goals']
+['fixed-schedules']
+['routines']
+['todos']
+['materials']
+
+// 상세 조회 (ID 파라미터)
+['goals', goalId]
+['routines', routineId]
+['materials', materialId]
+
+// 필터/날짜 파라미터
+['todos', { status, priority, categoryId }]
+['calendar', 'daily', date]
+['calendar', 'weekly', date]
+['calendar', 'monthly', year, month]
+
+// 하위 리소스
+['goals', goalId, 'milestones']
+['materials', materialId, 'daily-overrides']
+
+// 설정
+['preferences']
+['priority-rules']
+```
+
+규칙:
+- 1단계: 도메인명 (kebab-case)
+- 2단계: ID 또는 서브 리소스명
+- 3단계 이후: 파라미터 (필터 객체 또는 개별 값)
+
+#### Mutation 후 Invalidation 전략
+
+```typescript
+// useCreateCategory.ts 예시
+export function useCreateCategory() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: CreateCategoryRequest) =>
+      client.post('/api/categories', data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+    },
+  });
+}
+
+// useUpdateGoal.ts — 목록 + 상세 둘 다 무효화
+export function useUpdateGoal(goalId: number) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: UpdateGoalRequest) =>
+      client.put(`/api/goals/${goalId}`, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['goals'] });
+    },
+  });
+}
+
+// useDeleteRoutine.ts — 삭제 시 관련 쿼리 모두 무효화
+export function useDeleteRoutine() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (routineId: number) =>
+      client.delete(`/api/routines/${routineId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['routines'] });
+    },
+  });
+}
+```
+
+invalidation 규칙:
+- 생성/삭제: 목록 쿼리 키만 무효화 (`['goals']`)
+- 수정: 같은 도메인 전체 무효화 (`['goals']` → 목록 + `['goals', id]` 상세 모두)
+- 블록 완료: `['calendar', 'daily', date]` 무효화
+
+#### Optimistic Update 정책
+
+| 작업 | Optimistic Update | 이유 |
+|------|-------------------|------|
+| CRUD (생성/수정/삭제) | X | 서버 응답 대기. 데이터 정합성 우선 |
+| 블록 완료 체크 | O | 즉각적인 피드백 필요. 실패 시 롤백 |
+| 루틴 체크 | O | 즉각적인 피드백 필요 |
+
+블록 완료 Optimistic Update 예시:
+```typescript
+export function useCompleteBlock(date: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (blockId: number) =>
+      client.patch(`/api/calendar/blocks/${blockId}/complete`),
+    onMutate: async (blockId) => {
+      await queryClient.cancelQueries({ queryKey: ['calendar', 'daily', date] });
+      const previous = queryClient.getQueryData(['calendar', 'daily', date]);
+
+      queryClient.setQueryData(['calendar', 'daily', date], (old: any) => ({
+        ...old,
+        completedBlocks: old.completedBlocks + 1,
+        blocks: old.blocks.map((b: any) =>
+          b.id === blockId ? { ...b, status: 'COMPLETED' } : b
+        ),
+      }));
+
+      return { previous };
+    },
+    onError: (_err, _blockId, context) => {
+      queryClient.setQueryData(['calendar', 'daily', date], context?.previous);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['calendar', 'daily', date] });
+    },
+  });
+}
+```
+
+#### Error Handling 패턴
+
+모든 mutation의 에러는 `onError` 콜백에서 toast로 처리한다.
+
+```typescript
+import { toast } from 'sonner';
+
+export function useCreateGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: CreateGoalRequest) =>
+      client.post('/api/goals', data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['goals'] });
+      toast.success('목표가 생성되었습니다.');
+    },
+    onError: (error: AxiosError<ApiErrorResponse>) => {
+      const message = error.response?.data?.message ?? '요청에 실패했습니다.';
+      toast.error(message);
+    },
+  });
+}
+```
+
+규칙:
+- 성공: `toast.success` (생성/수정/삭제 시)
+- 실패: `toast.error` (서버 에러 메시지 표시, 없으면 기본 메시지)
+- useQuery 에러: 컴포넌트에서 error 상태로 처리 (toast 아님)
 
 ### 클라이언트 상태: Zustand
 

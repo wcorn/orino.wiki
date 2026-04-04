@@ -152,9 +152,700 @@ Base URL: `/api`
 
 ---
 
-## 4. API 상세 (핵심 API)
+## 4. API 상세
 
-### GET /api/calendar/daily
+### 4.1 카테고리
+
+#### POST /api/categories
+
+**Request**
+```json
+{
+  "name": "프로그래밍",
+  "color": "#FF9800",
+  "icon": "code",
+  "sortOrder": 1
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| name | string | Y | 카테고리명 (최대 50자) |
+| color | string | Y | HEX 색상 (e.g., #FF9800) |
+| icon | string | N | 아이콘 식별자 |
+| sortOrder | int | N | 정렬 순서 (기본 0) |
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "name": "프로그래밍",
+    "color": "#FF9800",
+    "icon": "code",
+    "sortOrder": 1
+  }
+}
+```
+
+#### PUT /api/categories/{id}
+
+Request/Response는 POST와 동일한 구조. Response 200.
+
+#### GET /api/categories
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    {
+      "id": 1,
+      "name": "프로그래밍",
+      "color": "#FF9800",
+      "icon": "code",
+      "sortOrder": 1
+    },
+    {
+      "id": 2,
+      "name": "알고리즘",
+      "color": "#9C27B0",
+      "icon": "puzzle",
+      "sortOrder": 2
+    }
+  ]
+}
+```
+
+#### DELETE /api/categories/{id}
+
+**Response 200** — 데이터 없음. 참조하는 자료/목표가 있으면 `SP-ERR-003` 반환.
+
+---
+
+### 4.2 목표
+
+#### POST /api/goals
+
+**Request**
+```json
+{
+  "title": "백엔드 취업 준비",
+  "description": "스프링 부트 + JPA 마스터",
+  "categoryId": 1,
+  "periodType": "HALF_YEAR",
+  "startDate": "2026-04-01",
+  "deadline": "2026-09-30"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| title | string | Y | 목표 제목 (최대 100자) |
+| description | string | N | 목표 설명 |
+| categoryId | long | N | 카테고리 ID |
+| periodType | string | Y | `YEAR` / `HALF_YEAR` / `QUARTER` |
+| startDate | string | Y | 시작일 (YYYY-MM-DD) |
+| deadline | string | N | 마감일 (YYYY-MM-DD) |
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "백엔드 취업 준비",
+    "description": "스프링 부트 + JPA 마스터",
+    "categoryId": 1,
+    "categoryName": "프로그래밍",
+    "periodType": "HALF_YEAR",
+    "startDate": "2026-04-01",
+    "deadline": "2026-09-30",
+    "status": "ACTIVE"
+  }
+}
+```
+
+#### PUT /api/goals/{id}
+
+Request는 POST와 동일. Response 200.
+
+#### GET /api/goals
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    {
+      "id": 1,
+      "title": "백엔드 취업 준비",
+      "categoryId": 1,
+      "categoryName": "프로그래밍",
+      "periodType": "HALF_YEAR",
+      "startDate": "2026-04-01",
+      "deadline": "2026-09-30",
+      "status": "ACTIVE",
+      "milestoneCount": 3,
+      "completedMilestoneCount": 1
+    }
+  ]
+}
+```
+
+#### GET /api/goals/{id}
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "백엔드 취업 준비",
+    "description": "스프링 부트 + JPA 마스터",
+    "categoryId": 1,
+    "categoryName": "프로그래밍",
+    "periodType": "HALF_YEAR",
+    "startDate": "2026-04-01",
+    "deadline": "2026-09-30",
+    "status": "ACTIVE",
+    "milestones": [
+      {
+        "id": 1,
+        "title": "스프링 핵심 원리 완독",
+        "deadline": "2026-05-15",
+        "status": "COMPLETED",
+        "sortOrder": 1
+      },
+      {
+        "id": 2,
+        "title": "JPA 프로젝트 완성",
+        "deadline": "2026-07-01",
+        "status": "PENDING",
+        "sortOrder": 2
+      }
+    ],
+    "materials": [
+      { "id": 1, "title": "이펙티브 자바", "type": "BOOK", "status": "ACTIVE" }
+    ],
+    "todos": [
+      { "id": 5, "title": "이력서 작성", "priority": "HIGH", "status": "PENDING" }
+    ]
+  }
+}
+```
+
+#### PATCH /api/goals/{id}/status
+
+**Request**
+```json
+{
+  "status": "COMPLETED"
+}
+```
+- status: `ACTIVE` / `COMPLETED` / `ARCHIVED`
+
+**Response 200** — 변경된 목표 객체 반환.
+
+#### POST /api/goals/{id}/milestones
+
+**Request**
+```json
+{
+  "title": "스프링 핵심 원리 완독",
+  "deadline": "2026-05-15",
+  "sortOrder": 1
+}
+```
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "스프링 핵심 원리 완독",
+    "deadline": "2026-05-15",
+    "status": "PENDING",
+    "sortOrder": 1
+  }
+}
+```
+
+#### PUT /api/goals/{goalId}/milestones/{id}
+
+Request는 POST와 동일. Response 200.
+
+#### PATCH /api/goals/{goalId}/milestones/{id}/complete
+
+Request body 없음. **Response 200** — 완료된 마일스톤 객체 반환 (status: "COMPLETED").
+
+---
+
+### 4.3 고정 일정
+
+#### POST /api/fixed-schedules
+
+**Request (단발성)**
+```json
+{
+  "title": "병원 예약",
+  "categoryId": null,
+  "startTime": "14:00",
+  "endTime": "15:00",
+  "scheduleDate": "2026-04-10",
+  "recurrenceType": "NONE"
+}
+```
+
+**Request (매주 반복)**
+```json
+{
+  "title": "영어 학원",
+  "categoryId": 3,
+  "startTime": "18:00",
+  "endTime": "20:00",
+  "recurrenceType": "WEEKLY",
+  "recurrenceDays": "MON,WED,FRI",
+  "recurrenceStart": "2026-04-01",
+  "recurrenceEnd": null
+}
+```
+
+**Request (격일 반복)**
+```json
+{
+  "title": "PT",
+  "categoryId": 4,
+  "startTime": "07:00",
+  "endTime": "08:00",
+  "recurrenceType": "EVERY_N_DAYS",
+  "recurrenceInterval": 2,
+  "recurrenceStart": "2026-04-01",
+  "recurrenceEnd": "2026-06-30"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| title | string | Y | 일정 제목 (최대 100자) |
+| categoryId | long | N | 카테고리 ID |
+| startTime | string | Y | 시작 시각 (HH:mm) |
+| endTime | string | Y | 종료 시각 (HH:mm) |
+| scheduleDate | string | 조건부 | 단발성(NONE)일 때 필수 |
+| recurrenceType | string | Y | `NONE` / `DAILY` / `EVERY_N_DAYS` / `WEEKLY` / `MONTHLY_DATE` / `MONTHLY_NTH_DAY` |
+| recurrenceInterval | int | 조건부 | EVERY_N_DAYS일 때 필수 (간격) |
+| recurrenceDays | string | 조건부 | WEEKLY: "MON,WED" / MONTHLY_DATE: "1,15" / MONTHLY_NTH_DAY: "1-MON" |
+| recurrenceStart | string | 조건부 | 반복일 때 필수 (YYYY-MM-DD) |
+| recurrenceEnd | string | N | 반복 종료일 (NULL=무기한) |
+
+**recurrenceType별 필수 필드 조합**
+
+| recurrenceType | scheduleDate | recurrenceInterval | recurrenceDays | recurrenceStart |
+|----------------|-------------|-------------------|----------------|-----------------|
+| NONE | O | - | - | - |
+| DAILY | - | - | - | O |
+| EVERY_N_DAYS | - | O | - | O |
+| WEEKLY | - | - | O | O |
+| MONTHLY_DATE | - | - | O | O |
+| MONTHLY_NTH_DAY | - | - | O | O |
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "영어 학원",
+    "categoryId": 3,
+    "categoryName": "영어",
+    "startTime": "18:00",
+    "endTime": "20:00",
+    "scheduleDate": null,
+    "recurrenceType": "WEEKLY",
+    "recurrenceInterval": null,
+    "recurrenceDays": "MON,WED,FRI",
+    "recurrenceStart": "2026-04-01",
+    "recurrenceEnd": null
+  }
+}
+```
+
+#### PUT /api/fixed-schedules/{id}
+
+Request는 POST와 동일. Response 200.
+
+#### GET /api/fixed-schedules
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    {
+      "id": 1,
+      "title": "영어 학원",
+      "categoryId": 3,
+      "categoryName": "영어",
+      "startTime": "18:00",
+      "endTime": "20:00",
+      "scheduleDate": null,
+      "recurrenceType": "WEEKLY",
+      "recurrenceInterval": null,
+      "recurrenceDays": "MON,WED,FRI",
+      "recurrenceStart": "2026-04-01",
+      "recurrenceEnd": null
+    }
+  ]
+}
+```
+
+---
+
+### 4.4 루틴
+
+#### POST /api/routines
+
+**Request**
+```json
+{
+  "title": "헬스",
+  "categoryId": 4,
+  "durationMinutes": 90,
+  "preferredTime": "07:00",
+  "recurrenceType": "WEEKLY",
+  "recurrenceDays": "MON,WED,FRI",
+  "startDate": "2026-04-01",
+  "endDate": null,
+  "skipHolidays": false
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| title | string | Y | 루틴 제목 (최대 100자) |
+| categoryId | long | N | 카테고리 ID |
+| durationMinutes | int | Y | 소요 시간 (분) |
+| preferredTime | string | N | 선호 시간 (HH:mm) |
+| recurrenceType | string | Y | `DAILY` / `EVERY_N_DAYS` / `WEEKLY` / `MONTHLY_DATE` / `MONTHLY_NTH_DAY` |
+| recurrenceInterval | int | 조건부 | EVERY_N_DAYS일 때 필수 |
+| recurrenceDays | string | 조건부 | WEEKLY/MONTHLY 계열일 때 필수 |
+| startDate | string | Y | 시작일 (YYYY-MM-DD) |
+| endDate | string | N | 종료일 (NULL=무기한) |
+| skipHolidays | boolean | N | 공휴일 스킵 (기본 false) |
+
+루틴은 NONE 불가. 반드시 반복이 있어야 한다.
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "헬스",
+    "categoryId": 4,
+    "categoryName": "건강",
+    "durationMinutes": 90,
+    "preferredTime": "07:00",
+    "recurrenceType": "WEEKLY",
+    "recurrenceInterval": null,
+    "recurrenceDays": "MON,WED,FRI",
+    "startDate": "2026-04-01",
+    "endDate": null,
+    "skipHolidays": false,
+    "status": "ACTIVE"
+  }
+}
+```
+
+#### PUT /api/routines/{id}
+
+Request는 POST와 동일. Response 200.
+
+#### GET /api/routines
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    {
+      "id": 1,
+      "title": "헬스",
+      "categoryId": 4,
+      "categoryName": "건강",
+      "durationMinutes": 90,
+      "recurrenceType": "WEEKLY",
+      "recurrenceDays": "MON,WED,FRI",
+      "status": "ACTIVE",
+      "streak": {
+        "currentCount": 15,
+        "longestCount": 23
+      }
+    }
+  ]
+}
+```
+
+#### GET /api/routines/{id}
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "헬스",
+    "categoryId": 4,
+    "categoryName": "건강",
+    "durationMinutes": 90,
+    "preferredTime": "07:00",
+    "recurrenceType": "WEEKLY",
+    "recurrenceInterval": null,
+    "recurrenceDays": "MON,WED,FRI",
+    "startDate": "2026-04-01",
+    "endDate": null,
+    "skipHolidays": false,
+    "status": "ACTIVE",
+    "streak": {
+      "currentCount": 15,
+      "longestCount": 23
+    }
+  }
+}
+```
+
+#### PATCH /api/routines/{id}/status
+
+**Request**
+```json
+{
+  "status": "PAUSED"
+}
+```
+- status: `ACTIVE` / `PAUSED` / `ARCHIVED`
+
+**Response 200** — 변경된 루틴 객체 반환.
+
+#### POST /api/routines/{id}/check
+
+특정 날짜의 루틴을 완료 체크한다.
+
+**Request**
+```json
+{
+  "checkDate": "2026-04-03"
+}
+```
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 10,
+    "routineId": 1,
+    "checkDate": "2026-04-03",
+    "completed": true
+  }
+}
+```
+
+#### DELETE /api/routines/{id}/check
+
+체크를 취소한다.
+
+**Query Parameters**
+
+| 파라미터 | 타입 | 필수 | 설명 |
+|----------|------|------|------|
+| checkDate | string (YYYY-MM-DD) | Y | 취소할 날짜 |
+
+**Response 200** — 데이터 없음.
+
+#### POST /api/routines/{id}/exceptions
+
+특정 날짜를 예외일로 등록한다 (해당 날짜에 루틴을 수행하지 않음).
+
+**Request**
+```json
+{
+  "exceptionDate": "2026-04-10"
+}
+```
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 5,
+    "routineId": 1,
+    "exceptionDate": "2026-04-10"
+  }
+}
+```
+
+#### DELETE /api/routines/{id}/exceptions/{exceptionId}
+
+**Response 200** — 데이터 없음.
+
+---
+
+### 4.5 할 일
+
+#### POST /api/todos
+
+**Request**
+```json
+{
+  "title": "이력서 작성",
+  "description": "자소서 3개 기업 맞춤",
+  "categoryId": 1,
+  "goalId": 1,
+  "priority": "HIGH",
+  "deadline": "2026-04-15",
+  "estimatedMinutes": 120
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| title | string | Y | 할 일 제목 (최대 200자) |
+| description | string | N | 상세 설명 |
+| categoryId | long | N | 카테고리 ID |
+| goalId | long | N | 연결된 목표 ID |
+| priority | string | N | `HIGH` / `MEDIUM` / `LOW` (기본 MEDIUM) |
+| deadline | string | N | 마감일 (YYYY-MM-DD, NULL=기한 없음) |
+| estimatedMinutes | int | N | 예상 소요 시간 (분) |
+
+**Response 201**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 5,
+    "title": "이력서 작성",
+    "description": "자소서 3개 기업 맞춤",
+    "categoryId": 1,
+    "categoryName": "프로그래밍",
+    "goalId": 1,
+    "goalTitle": "백엔드 취업 준비",
+    "priority": "HIGH",
+    "deadline": "2026-04-15",
+    "estimatedMinutes": 120,
+    "status": "PENDING"
+  }
+}
+```
+
+#### PUT /api/todos/{id}
+
+Request는 POST와 동일. Response 200.
+
+#### GET /api/todos
+
+**Query Parameters**
+
+| 파라미터 | 타입 | 필수 | 설명 |
+|----------|------|------|------|
+| status | string | N | `PENDING` / `COMPLETED` (기본: 전체) |
+| priority | string | N | `HIGH` / `MEDIUM` / `LOW` |
+| categoryId | long | N | 카테고리 필터 |
+| hasDeadline | boolean | N | true=마감일 있는 것만, false=없는 것만 |
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    {
+      "id": 5,
+      "title": "이력서 작성",
+      "categoryId": 1,
+      "categoryName": "프로그래밍",
+      "goalId": 1,
+      "goalTitle": "백엔드 취업 준비",
+      "priority": "HIGH",
+      "deadline": "2026-04-15",
+      "estimatedMinutes": 120,
+      "status": "PENDING"
+    }
+  ]
+}
+```
+
+#### PATCH /api/todos/{id}/complete
+
+Request body 없음. **Response 200** — 완료된 할 일 객체 반환 (status: "COMPLETED", completedAt 포함).
+
+---
+
+### 4.6 설정
+
+#### GET /api/preferences
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "wakeTime": "07:00",
+    "sleepTime": "24:00",
+    "dailyStudyMinutes": 240,
+    "studyTimePreference": "MORNING",
+    "focusMinutes": 50,
+    "breakMinutes": 10,
+    "restDays": ["SUN"],
+    "skipHolidays": false,
+    "defaultReviewIntervals": [1, 2, 3, 7, 15, 30],
+    "defaultMissedPolicy": "IMMEDIATE",
+    "streakFreezePerMonth": 2
+  }
+}
+```
+
+#### GET /api/preferences/priority-rules
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    { "id": 1, "itemType": "OVERDUE_REVIEW", "sortOrder": 1 },
+    { "id": 2, "itemType": "TODAY_REVIEW", "sortOrder": 2 },
+    { "id": 3, "itemType": "URGENT_TODO", "sortOrder": 3 },
+    { "id": 4, "itemType": "DEADLINE_STUDY", "sortOrder": 4 },
+    { "id": 5, "itemType": "NEW_STUDY", "sortOrder": 5 },
+    { "id": 6, "itemType": "NO_DEADLINE_TODO", "sortOrder": 6 }
+  ]
+}
+```
+
+#### PUT /api/preferences/priority-rules
+
+**Request**
+```json
+{
+  "rules": [
+    { "itemType": "OVERDUE_REVIEW", "sortOrder": 1 },
+    { "itemType": "URGENT_TODO", "sortOrder": 2 },
+    { "itemType": "TODAY_REVIEW", "sortOrder": 3 },
+    { "itemType": "DEADLINE_STUDY", "sortOrder": 4 },
+    { "itemType": "NEW_STUDY", "sortOrder": 5 },
+    { "itemType": "NO_DEADLINE_TODO", "sortOrder": 6 }
+  ]
+}
+```
+
+**Response 200** — GET과 동일한 형식.
+
+---
+
+### 4.7 캘린더 / 블록 / 복습 / 리스케줄링 / 대시보드
+
+#### GET /api/calendar/daily
 
 일간 스케줄을 조회한다. 스케줄이 없거나 dirty 상태이면 엔진이 자동 생성한다.
 
