@@ -1184,6 +1184,94 @@ Request body 없음. **Response 200** — 완료된 할 일 객체 반환 (statu
 
 ---
 
+### GET /api/materials
+
+학습 자료 목록을 조회한다.
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": [
+    {
+      "id": 1,
+      "title": "이펙티브 자바",
+      "type": "BOOK",
+      "categoryId": 1,
+      "categoryName": "프로그래밍",
+      "goalId": 1,
+      "goalTitle": "백엔드 취업 준비",
+      "deadline": "2026-07-01",
+      "deadlineMode": "DEADLINE",
+      "status": "ACTIVE",
+      "totalUnits": 90,
+      "completedUnits": 14,
+      "defaultMinutes": 60,
+      "dailyRequired": 1,
+      "estimatedCompletion": "2026-06-28"
+    }
+  ]
+}
+```
+
+---
+
+### GET /api/materials/{id}
+
+학습 자료 상세를 조회한다. 학습 단위, 시간 할당, 복습 설정, 진행률을 포함한다.
+
+**Response 200**
+```json
+{
+  "code": "요청에 성공하였습니다.",
+  "data": {
+    "id": 1,
+    "title": "이펙티브 자바",
+    "type": "BOOK",
+    "categoryId": 1,
+    "categoryName": "프로그래밍",
+    "goalId": 1,
+    "goalTitle": "백엔드 취업 준비",
+    "deadline": "2026-07-01",
+    "deadlineMode": "DEADLINE",
+    "status": "ACTIVE",
+    "totalUnits": 90,
+    "completedUnits": 14,
+    "dailyRequired": 1,
+    "estimatedCompletion": "2026-06-28",
+    "allocation": {
+      "defaultMinutes": 60
+    },
+    "reviewConfig": {
+      "intervals": [1, 2, 3, 7, 15, 30],
+      "missedPolicy": "IMMEDIATE"
+    },
+    "units": [
+      {
+        "id": 1,
+        "title": "아이템 1 - 생성자 대신 정적 팩터리 메서드",
+        "sortOrder": 1,
+        "estimatedMinutes": 30,
+        "difficulty": "EASY",
+        "status": "COMPLETED",
+        "completedAt": "2026-03-15T14:30:00"
+      },
+      {
+        "id": 15,
+        "title": "아이템 15 - 클래스와 멤버의 접근",
+        "sortOrder": 15,
+        "estimatedMinutes": 30,
+        "difficulty": null,
+        "status": "PENDING",
+        "completedAt": null
+      }
+    ]
+  }
+}
+```
+
+---
+
 ### POST /api/materials
 
 학습 자료를 생성한다.
