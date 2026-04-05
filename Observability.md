@@ -325,41 +325,151 @@ SealedSecret 갱신은 `.secrets` 참조([CLAUDE.md](https://github.com/wcorn/or
 
 대시보드 JSON은 Grafana 내장 또는 `kube-prometheus-stack`의 자동 제공 세트 활용.
 
-## 10. 알림 (미구축)
+## 10. 알림 (Alerting)
 
-현재 Prometheus Alertmanager 알림 규칙·채널은 미구성.
+Prometheus Alertmanager + 커스텀 PrometheusRule로 알림 규칙을 선언적으로 관리한다.
 
-**향후 검토**:
-- 규칙 대상: BE 에러율 임계값, DB 연결 포화, 디스크 사용률
-- 채널: Slack/Discord (기존 argocd-notifications와 동일 채널)
-- Issue 필요 시 생성
+### 10.1 Alertmanager 구성
 
-## 11. 알려진 gap · 향후 개선
+**파일**: `infra/helm/kube-prometheus-stack/values.yaml` (§alertmanager.config)
 
-### 11.1 FE 에러 트래킹 미작동 → Faro 전환 예정
+| 항목 | 값 |
+|------|-----|
+| 라우팅 | 모든 `severity=critical\|warning` 알림 → Discord |
+| 채널 | Discord webhook (`alertmanager-discord-secret`) |
+| Grouping | `alertname`, `namespace` |
+| `group_wait` | 30s |
+| `group_interval` | 5m |
+| `repeat_interval` | 4h |
+| 저장소 | Longhorn PVC 5Gi |
+
+### 10.2 현재 알림 규칙
+
+**파일**: `infra/helm/kube-prometheus-stack/templates/prometheusrule.yaml`
+
+| 카테고리 | 알림 | Severity | 조건 |
+|---------|-----|---------|------|
+| **Pod** | PodCrashLoopBackOff | critical | 5분간 재시작 반복 |
+| | PodOOMKilled | warning | OOMKilled 발생 |
+| | PodNotReady | warning | 10분 이상 Not Ready |
+| | ContainerMemoryNearLimit | warning | limit 90% 초과 5분 |
+| | DeploymentReplicasMismatch | critical | 10분 이상 replica 불일치 |
+| **Node** | NodeNotReady | critical | 5분 이상 Not Ready |
+| | NodeHighCpuUsage | warning | CPU > 85% 10분 |
+| | NodeHighMemoryUsage | warning | 메모리 > 85% 10분 |
+| | NodeDiskSpaceLow | warning | 디스크 > 85% 10분 |
+| **Longhorn** | LonghornBackupFailed | critical | 백업 실패 |
+| | LonghornVolumeDegrade | warning | 볼륨 5분 이상 Degraded |
+| **App** | BackendDown / FrontendDown | critical | 1분 이상 Pod Not Ready |
+| | MysqlDown / RedisDown | critical | 1분 이상 Pod Not Ready |
+| **Storage** | PvcUsageHigh | warning | PVC > 80% 5분 |
+
+### 10.3 누락된 알림 영역 (§12.2 gap)
+
+현재 **인프라 레벨(Pod/Node/PVC)** 알림은 완비. 다음은 미구성:
+
+- **애플리케이션 메트릭** (BE Micrometer): HTTP 5xx 에러율, p95 지연, JVM heap, DB 커넥션 풀 포화, ThreadPool 거부
+- **Istio 메트릭**: 서비스 간 RED (Rate/Error/Duration) 임계값
+- **관측성 자체**: Loki/Tempo/Prometheus/Alloy down·스크래핑 실패
+- **인증서**: cert-manager Certificate 만료 30일/7일 전 경고
+- **SLO burn rate** (§11 참조)
+
+## 11. SLO·에러 예산
+
+서비스 품질 목표를 명시적으로 관리해 **운영 판단의 기준**으로 삼는다. 개인 서비스라 대기업 수준 SLO는 불필요하지만, 명시된 기준이 있어야 개선 방향을 잡을 수 있다.
+
+### 11.1 SLO 대상 서비스
+
+| 서비스 | URL | 중요도 |
+|--------|-----|-------|
+| orino FE | `orino.dev` | 사용자 진입점 |
+| orino BE API | `api.orino.dev` | FE가 의존 |
+
+Alloy/Grafana 등 관측성 자체는 SLO 대상 아님(내부 도구).
+
+### 11.2 지표와 목표 (초기)
+
+| SLI | 정의 | 목표 SLO | 에러 예산 (월) |
+|-----|------|---------|---------------|
+| **가용성** | 5xx가 아닌 응답 / 전체 응답 | **99.0%** | 월 7시간 18분 |
+| **지연** | p95 요청 지연 | **< 500ms** (95% of time) | 월 약 36시간 |
+
+**근거**:
+- 개인 플랫폼: 99.9%는 과도 (1인 운영자 대응 시간 고려)
+- 99%면 **월 다운타임 ~7h** 허용 → 운영 피로도↓
+- 학습·사용 패턴 쌓이면서 목표 상향
+
+### 11.3 측정 소스
+
+Istio 메트릭을 primary source로 사용 (배포 언어 독립적).
+
+```promql
+# 가용성 SLI (BE)
+sum(rate(istio_requests_total{
+  destination_service_name="be",
+  response_code!~"5.."
+}[5m]))
+/
+sum(rate(istio_requests_total{destination_service_name="be"}[5m]))
+
+# 지연 SLI (BE p95)
+histogram_quantile(0.95, sum by (le) (
+  rate(istio_request_duration_milliseconds_bucket{
+    destination_service_name="be"
+  }[5m])
+))
+```
+
+FE는 Istio Gateway 레벨 메트릭 사용 (`reporter="source"`).
+
+### 11.4 Burn Rate 알림 (Multi-Window)
+
+단순 "현재 에러율 > X" 알림은 노이즈가 많다. **Burn rate**는 "현재 속도로 가면 SLO를 언제 소진할지" 측정.
+
+| 알림 | Burn Rate | 윈도우 | Severity | 의미 |
+|-----|----------|--------|---------|------|
+| Fast burn | 14.4× | 1h + 5m | critical | 2일이면 월 예산 소진 → 즉시 대응 |
+| Slow burn | 6× | 6h + 30m | warning | 5일이면 월 예산 소진 → 조사 필요 |
+
+**구현**: PrometheusRule의 `recording rule`로 error rate 계산 + `alert rule`로 burn rate 평가.
+
+### 11.5 대시보드
+
+Grafana에 "SLO 대시보드" 구축 필요:
+- 현재 SLI 값
+- 월간 남은 에러 예산 (%, 시간)
+- 시간대별 에러율 추이
+- burn rate 현재값
+- 목표 대비 over/under 기간
+
+[Sloth](https://sloth.dev) 등 SLO generator 도구로 PrometheusRule·대시보드 자동 생성 검토.
+
+## 12. 알려진 gap · 향후 개선
+
+### 12.1 FE 에러 트래킹 → Faro 전환 진행 중
 
 **현상**: FE `error-logger.ts`가 prod에서 `/api/client-logs`로 sendBeacon 전송하나, BE에 해당 컨트롤러 없어 에러 로그 유실 중.
 
-**결정**: BE proxy 방식(#292)은 **폐기**. Grafana Faro로 전환 (§7 설계).
-
-이유:
-- LGTM 스택과 공식 통합 (Loki·Tempo에 자동 라우팅)
-- Web Vitals·세션·자동 계측 기본 제공
-- BE 공격 표면 증가 회피
-- 자체 fetch/XHR 트레이싱 + BE와 traceparent 연결 → E2E 트레이스
+**결정**: BE proxy 방식(#292)은 폐기. Grafana Faro로 전환 (§7 설계).
 
 관련 이슈:
 - wcorn/orino#292 (폐기, Faro 이슈로 대체)
 - wcorn/orino#296 Infra: Alloy faro.receiver + telemetry.orino.dev 노출
 - wcorn/orino#297 FE: Faro Web SDK 도입 (#296 블록)
 
-### 11.2 Alertmanager 알림 규칙 미구성
-§10 참조.
+### 12.2 애플리케이션·Istio 메트릭 기반 알림 미구성
 
-### 11.3 SLO·에러 예산 정의 부재
-서비스별 가용성 목표(SLO) 및 에러 예산(error budget) 미정의. 운영 성숙도가 올라가면 도입 검토.
+§10.3 참조. 인프라 레벨 알림(Pod/Node)은 구축됐으나 BE 애플리케이션·Istio RED 메트릭 알림 부재.
 
-## 12. 참조
+관련 이슈: wcorn/orino#300
+
+### 12.3 SLO·Burn Rate 알림 미구현
+
+§11 설계 기준의 PrometheusRule·대시보드 미구축 상태.
+
+관련 이슈: wcorn/orino#301 (#300 일부 의존)
+
+## 13. 참조
 
 - 코드·배포:
   - `infra/helm/{loki,tempo,thanos,kube-prometheus-stack,alloy}/` — Helm 구성
