@@ -18,6 +18,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 ### FE
 
 - [코드 아키텍처](FE-Architecture)
+- [디자인 시스템](Design-System)
 - [공통 사운드 시스템](Shared-Audio)
 - [테스트 전략](Test-Strategy)
 
@@ -36,7 +37,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [시스템 아키텍처](Architecture)
 - [데이터 모델링](Data-Model)
 - [API 설계](API-Spec)
-- [화면 설계](UI-Design)
+- [화면 설계](Auth-UI-Design)
 
 ## 모듈 2: Study Planner
 

@@ -4,6 +4,7 @@
 
 - 경로: `/home`
 - 컴포넌트: `pages/MainPage.tsx`
+- 색상·타이포그래피·컴포넌트 규칙: [디자인 시스템](Design-System) 따름
 
 ## 1. 역할
 

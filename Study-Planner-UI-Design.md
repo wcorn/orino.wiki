@@ -1,5 +1,7 @@
 # 화면 설계: Study Planner
 
+색상·타이포그래피·컴포넌트·다크모드 등 공통 디자인 규칙은 [디자인 시스템](Design-System)을 따른다.
+
 ## 0. 라우팅 및 네비게이션
 
 Study Planner는 `/planner/*` 하위에 위치한다. 메인 대시보드([Main-Dashboard](Main-Dashboard))에서 Planner 카드 클릭 시 진입한다.

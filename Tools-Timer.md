@@ -280,10 +280,10 @@ function buildIntervals(time1: number, splits: number, time2: number): number[] 
 
 ## 9. 디자인 시스템 적용
 
-[UI-Design](UI-Design)의 공통 디자인 시스템을 따른다.
+[디자인 시스템](Design-System)의 공통 토큰·컴포넌트를 따른다.
 
-- 주 색상: `#8b00ff`
-- 폰트: Pretendard
+- 색상·타이포그래피: 토큰으로만 지정 (하드코딩 금지)
+- 브랜드 컬러: `--brand` (OKLCH 297.5° 보라)
 - 컴포넌트: shadcn/ui (`Button`, `Input`, `Card`, `Switch`, `Slider`)
 - 다크모드 지원 필수
 
