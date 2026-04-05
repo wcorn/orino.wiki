@@ -8,7 +8,8 @@ orino는 단일 사용자 서비스지만 학습 기록·목표·복습 이력 �
 |--------|------|--------|------------|
 | MySQL 데이터 | `orino` DB (Longhorn PV) | 치명 | 불가 |
 | Redis 데이터 | Redis 인메모리 | 낮음 | 재로그인으로 복구 |
-| 관측성 데이터 (Loki/Tempo) | MinIO S3 | 낮음 | 재수집 불가하지만 운영 영향 적음 |
+| 관측성 데이터 (Loki/Tempo) | AWS S3 (ap-northeast-2) | 낮음 | 재수집 불가하지만 운영 영향 적음 |
+| MinIO 애플리케이션 데이터 | MinIO PV (Longhorn) | 중 | 애플리케이션 용도, Phase 별로 결정 |
 | SealedSecret 암호화 키 | `sealed-secrets` controller | 치명 | 분실 시 모든 시크릿 재발급 |
 | Git 저장소 | GitHub | 낮음 | GitHub가 관리 |
 
@@ -40,31 +41,48 @@ orino는 단일 사용자 서비스지만 학습 기록·목표·복습 이력 �
 
 ## 4. 백업 전략 (구축 필요)
 
-### 4.1 MySQL 논리 백업 — `mysqldump` CronJob
+### 4.1 저장소
 
-**주기**: 매일 오전 4시 (KST), 전체 DB 덤프 → S3 업로드
+**백업 저장소 = AWS S3 (ap-northeast-2)**
+
+| 속성 | 값 |
+|------|-----|
+| 버킷 | `orino-mysql-backup` (신규 생성 필요) |
+| 리전 | ap-northeast-2 (기존 관측성 버킷과 동일) |
+| Lifecycle rule | 30일 후 자동 삭제 |
+| Credential | 신규 IAM 사용자 또는 기존 관측성 credential 재사용 |
+
+**왜 AWS S3인가**:
+- 이미 Loki/Tempo가 AWS S3를 사용 중 (관측성 credential 재사용 가능)
+- **클러스터 외부에 있어 오프사이트 백업 요건 충족** (클러스터 전체 장애 시에도 안전)
+- S3 lifecycle rule로 보관 기간 자동 관리
+- 99.999999999% durability
+
+**MinIO는 백업 저장소로 사용하지 않음**: MinIO는 애플리케이션 오브젝트 저장 용도로 예약. 클러스터 내부에 있어 오프사이트 요건 미충족.
+
+### 4.2 MySQL 논리 백업 — `mysqldump` CronJob
+
+**주기**: 매일 오전 4시 (KST), 전체 DB 덤프 → AWS S3 업로드
 
 **구현 방식**:
-- K8s CronJob으로 `mysql:8.4.4` 이미지에서 `mysqldump` 실행
-- MinIO 버킷 `orino-mysql-backup`에 `{date}.sql.gz` 형태로 저장
-- 30일 이상 된 파일은 MinIO lifecycle rule로 자동 삭제
+- K8s CronJob으로 `mysql:8.4.4` 이미지에서 `mysqldump --single-transaction --routines --triggers` 실행
+- 결과를 gzip 압축 후 `aws s3 cp`로 업로드
+- S3 경로: `s3://orino-mysql-backup/{YYYY-MM-DD}.sql.gz`
+- 30일 이상 된 파일은 S3 lifecycle rule로 자동 삭제
 
 **백업 파일 구조**:
 ```
-orino-mysql-backup/
+s3://orino-mysql-backup/
 ├── 2026-04-06.sql.gz
 ├── 2026-04-07.sql.gz
 └── ...
 ```
 
-### 4.2 Longhorn 볼륨 스냅샷 — `RecurringJob`
-
-**주기**: 매일 오전 3시 (KST), MySQL PV 스냅샷
-
-**구현 방식**:
-- Longhorn `RecurringJob` 리소스로 MySQL PV에만 적용
-- 7일치 스냅샷 보관
-- 동일 클러스터 내 스토리지이므로 **논리 오류 롤백용** (물리 소실 대응 X)
+**왜 mysqldump인가**:
+- MySQL 공식 권장 도구, 논리 백업으로 이식성·가독성 확보
+- `--single-transaction`으로 InnoDB 일관성 보장 (락 없이)
+- 단일 사용자 규모에서 덤프 시간·용량 모두 적정
+- 데이터 규모 커지면 `xtrabackup`으로 업그레이드 경로 명확
 
 ### 4.3 SealedSecret master key 백업
 
@@ -75,15 +93,6 @@ orino-mysql-backup/
 - 1Password 등 외부 비밀 저장소에 저장 (Git에는 절대 저장하지 않음)
 - 변경 감지: `kubectl get secrets -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key` 주기적 확인
 
-### 4.4 오프사이트 백업 (선택)
-
-현재 S3(MinIO)는 클러스터 내부에 있음. 클러스터 전체 장애 시 S3도 함께 소실됨.
-
-**대응안**: MinIO → 외부 S3(AWS S3, Cloudflare R2 등) 주기 동기화
-- 주기: 주 1회
-- 구현: `rclone` CronJob
-- **현재 유예**: 비용·관리 부담 대비 장애 시나리오 희소. 향후 검토
-
 ## 5. 복구 절차
 
 ### 5.1 MySQL 데이터 복구 (논리 오류 / 실수 삭제)
@@ -93,19 +102,24 @@ orino-mysql-backup/
 ```
 1. 장애 원인 파악·문제 데이터 확인
 2. 서비스 임시 중단 (ArgoCD 앱 일시 정지)
-3. MinIO에서 직전 백업 다운로드
-4. MySQL에 `mysql` 명령으로 덤프 임포트
+3. AWS S3에서 직전 백업 다운로드
+   aws s3 cp s3://orino-mysql-backup/{date}.sql.gz .
+4. gunzip 후 MySQL에 임포트
+   gunzip -c {date}.sql.gz | mysql -h <host> -u <user> -p orino
 5. 데이터 정합성 확인
 6. 서비스 재개
 ```
 
-### 5.2 MySQL PV 소실 (Longhorn 볼륨 손상)
+### 5.2 MySQL PV 손상 (Longhorn 볼륨 장애)
 
 ```
-1. Longhorn UI에서 최근 스냅샷 확인
-2. 스냅샷에서 PV 복원 (`Revert to snapshot`)
-3. MySQL StatefulSet 재시작
-4. 동작 확인 후, 누락 데이터는 S3 백업에서 보충
+1. MySQL StatefulSet scale to 0
+2. Longhorn UI에서 PV 상태 확인
+   - Degraded: replica 자동 재구성 대기 (대부분 자동 복구)
+   - Faulted: 복제본 모두 소실 → 백업 복원 필요
+3. Faulted 시: 새 PVC 생성 → StatefulSet scale to 1 → 빈 DB 생성됨
+4. S3 최근 백업에서 임포트 (§5.1 절차)
+5. 동작 확인
 ```
 
 ### 5.3 클러스터 전체 장애
@@ -116,9 +130,10 @@ orino-mysql-backup/
 1. K8s 클러스터 재구축 (노드·Longhorn 설치)
 2. ArgoCD 설치, root-app 적용 → 모든 애플리케이션 재배포
 3. SealedSecret master key 복원 (오프라인 보관본)
-4. MinIO 복구 → MySQL 백업 파일 임포트
-5. DNS/Cloudflare Tunnel 재연결
-6. 동작 검증
+4. ArgoCD 재동기화 → 모든 Secret 복호화 성공 확인
+5. AWS S3 → MySQL 백업 파일 임포트
+6. DNS/Cloudflare Tunnel 재연결
+7. 동작 검증
 ```
 
 **예상 소요**: 2~4시간 (숙련 시). RTO 4시간 내 달성 가능하도록 절차를 숙지한다.
@@ -133,12 +148,12 @@ orino-mysql-backup/
 
 백업 전략 구현 시 수행할 작업. Issue로 분리하여 관리.
 
-- [ ] MinIO 버킷 `orino-mysql-backup` 생성 (lifecycle rule 30일)
-- [ ] MySQL 백업 CronJob Helm chart 작성
-- [ ] Longhorn `RecurringJob` 리소스 정의
-- [ ] 백업 실패 Alertmanager rule 추가
-- [ ] SealedSecret master key 오프라인 백업 절차 수립
-- [ ] 분기 복구 훈련 일정 수립
+- [ ] AWS S3 버킷 `orino-mysql-backup` 생성 + 30일 lifecycle rule 적용
+- [ ] 백업용 IAM 사용자·Access Key 발급 (최소 권한: 해당 버킷 get/put/list/delete)
+- [ ] `infra/helm/mysql-backup/` Helm chart 작성 (CronJob + SealedSecret)
+- [ ] MySQL 백업 CronJob 실패 Alertmanager rule 추가
+- [ ] SealedSecret master key 오프라인 백업 절차 수립 및 1회 실행
+- [ ] 분기 복구 훈련 일정 수립 (최초 1회는 구축 직후)
 
 ## 8. 관련 문서
 

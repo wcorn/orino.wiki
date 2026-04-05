@@ -101,9 +101,11 @@ Alertmanager 알림 수신 후 진단·복구 절차. 셀프 호스트 운영 �
 **진단**
 ```
 1. Longhorn UI → Recurring Jobs → 실패 로그
-2. MinIO(backupTarget) 접근 가능 여부, 용량
+2. backupTarget(S3) 접근 가능 여부, 용량
 3. S3 credentials 유효성
 ```
+
+※ 현재 orino는 MySQL 백업에 Longhorn backup을 사용하지 않음 ([Backup-Recovery](Backup-Recovery) §4 참조). 이 알림은 향후 Longhorn backup 도입 시 유효.
 
 ### 3.2 warning
 
