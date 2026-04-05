@@ -123,7 +123,9 @@ t[k] = t[k-1] + intervals[(k-1) mod len(intervals)]
 │  [▶ 시작]  [⟲ 리셋]  [■ 정지]            │
 │                                          │
 │  알림 설정                               │
-│  ☑ 소리   볼륨 [━━━━━━──] 70%           │
+│  ☑ 소리                                  │
+│    알림음 [기본 알림     ▼] [▶ 미리듣기]  │
+│    볼륨  [━━━━━━──] 70%                  │
 │  ☐ 브라우저 알림                         │
 │                                          │
 │  프리셋                                  │
@@ -161,11 +163,22 @@ t[k] = t[k-1] + intervals[(k-1) mod len(intervals)]
 
 | 수단 | 기본값 | 동작 |
 |------|--------|------|
-| 소리 | ON | Web Audio API로 생성된 비프음 (880Hz, 0.2s). 볼륨 조절 가능 |
+| 소리 | ON | 공통 사운드 시스템([Shared-Audio](Shared-Audio))의 mp3 파일 재생. 드롭다운으로 선택, 볼륨 조절, 미리듣기 |
 | 브라우저 알림 | OFF | Notifications API. 최초 활성화 시 권한 요청 |
 | 시각 피드백 | ON (항상) | 알림 순간 카운트다운 영역 플래시 애니메이션 |
 
 - 브라우저 알림 거부 시: 체크박스 자동 해제, 소리만 유지 (에러 메시지 없이 degrade)
+
+#### 소리 선택 UI
+설정 패널에 "알림 소리" 드롭다운을 둔다. `shared/audio/sounds.ts`의 `SOUNDS` 레지스트리를 목록으로 사용.
+
+```
+알림 소리  [기본 알림       ▼]  [▶ 미리듣기]
+볼륨       [━━━━━━──] 70%
+```
+
+- 선택값(`soundId`)은 `tools:timer:last-config:v1`에 저장
+- 저장된 `soundId`가 레지스트리에 없으면 `DEFAULT_ALERT_SOUND_ID`로 폴백
 
 ### 4.6 프리셋
 
@@ -206,6 +219,7 @@ interface LastConfig {
   splits: number;
   time2: number;
   soundEnabled: boolean;
+  soundId: string;              // shared/audio SOUNDS 레지스트리의 id
   soundVolume: number;          // 0.0 ~ 1.0
   notificationEnabled: boolean;
 }
@@ -229,9 +243,11 @@ interface LastConfig {
 - Web Worker 기반 정확 타이머는 v2 검토 항목
 
 ### 6.3 오디오
-- 외부 mp3/wav 파일 불필요. Web Audio API `OscillatorNode`로 런타임 생성
-- 첫 사용자 인터랙션 이후에만 재생 가능 (브라우저 정책)
-- 시작 버튼 클릭 시 AudioContext resume
+- 공통 사운드 시스템([Shared-Audio](Shared-Audio)) 사용 — `shared/audio/useSound` 훅
+- mp3 파일 재생 (`HTMLAudioElement` 기반)
+- 첫 사용자 인터랙션(시작 버튼 클릭) 이후 재생 가능 (브라우저 자동재생 정책)
+- 연속 재생 시 `currentTime = 0`으로 리셋 후 play
+- 미리듣기 버튼은 사용자 클릭 이벤트이므로 언제든 재생 가능
 
 ### 6.4 알림 시퀀스 생성 함수
 

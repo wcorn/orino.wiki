@@ -274,7 +274,21 @@ React Router v7으로 구성한다.
 - `shared/components/ui/`에 배치
 - 도메인 특화 컴포넌트는 `features/{domain}/components/`에서 직접 구현
 
-## 7. 선택 근거
+## 7. 공통 인프라
+
+### 오디오/사운드
+
+앱 전역에서 사용하는 알림음·효과음은 `shared/audio/` 공통 모듈을 통해 재생한다. 모듈별로 개별 오디오 로직을 구현하지 않는다.
+
+- 상세: [Shared-Audio](Shared-Audio)
+- 파일 형식: mp3
+- 저장 위치: `fe/public/sounds/` (정적 에셋)
+- 재생 훅: `shared/audio/useSound`
+- 레지스트리: `shared/audio/sounds.ts`
+
+사용처: Tools(타이머 알림), Planner(예정: 일정/복습 알림) 등
+
+## 8. 선택 근거
 
 | 결정 | 대안 | 선택 이유 |
 |------|------|----------|
