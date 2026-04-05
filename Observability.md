@@ -274,7 +274,7 @@ SealedSecret 갱신은 `.secrets` 참조([CLAUDE.md](https://github.com/wcorn/or
 
 **대응**: BE `ClientLogController` 추가 + MDC로 구조화 로깅 → Loki 자동 수집.
 
-관련 이슈: (별도 Bug Issue 생성 예정)
+관련 이슈: wcorn/orino#292
 
 ### 11.2 Alertmanager 알림 규칙 미구성
 §10 참조.
