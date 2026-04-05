@@ -197,35 +197,103 @@ Grafana 단일 UI에서 **한 번의 클릭으로 메트릭↔트레이스↔로
 3. 느린 span(예: DB 쿼리) 확인 → **Logs for this span** 클릭 → 동시간대 Loki 로그
 4. 로그의 `requestId`로 전체 요청 흐름 재구성
 
-## 7. FE 에러 트래킹
+## 7. FE 관측성 (Grafana Faro)
 
-**파일**: `fe/src/shared/error/error-logger.ts`, `fe/src/shared/error/ErrorBoundary.tsx`
+브라우저 런타임 텔레메트리(에러·로그·Web Vitals·트레이스·세션)를 **Grafana Faro**로 수집한다. 기존 LGTM 스택에 자연스럽게 통합되며, 별도 SaaS(Sentry 등)가 필요 없다.
 
-### 7.1 수집 계층
+**데이터 흐름**:
+```
+FE 브라우저 (Faro Web SDK)
+   │  HTTPS (CORS + API key)
+   ▼
+Alloy faro.receiver (telemetry.orino.dev:443)
+   │
+   ├─ logs   → Loki  (기존 로그 파이프라인과 동일)
+   └─ traces → Tempo (기존 BE 트레이스와 동일 백엔드)
+```
 
-| 계층 | 트리거 | 함수 |
-|------|--------|------|
-| React 렌더링 | ErrorBoundary(`componentDidCatch`) | `logRenderError(error)` |
-| API 호출 | Axios 응답 인터셉터 (401 제외) | `logApiError(url, status, message)` |
-| 전역 미처리 | `window.error` + `unhandledrejection` | `logUnhandledError(error)` |
+### 7.1 수집 대상 (자동)
 
-### 7.2 전송
+| 영역 | 내용 |
+|------|------|
+| 에러 | `window.error`, `unhandledrejection`, React ErrorBoundary |
+| 로그 | `console.*`, `faro.api.pushLog(...)` 수동 호출 |
+| Web Vitals | LCP, FID, CLS, INP, TTFB |
+| 세션 | 자동 sessionId 생성, 페이지뷰·네비게이션 추적 |
+| 트레이스 | fetch/XHR 자동 계측 + **W3C traceparent** 헤더 BE 전파 |
+| 사용자 행동 | 라우트 변경 (React Router v7 통합) |
 
-- **dev**: `console.error`로 출력
-- **prod**: `navigator.sendBeacon('/api/client-logs', JSON)` — 페이지 이탈 중에도 전송 보장
+### 7.2 BE와 트레이스 연결
 
-### 7.3 페이로드 스키마
+Faro Web SDK의 `TracingInstrumentation`이 fetch/axios 요청에 `traceparent` 헤더를 주입 → BE가 같은 traceId로 span 생성 → **FE 클릭 → BE 처리 → DB 쿼리까지 단일 트레이스**로 Tempo에서 조회.
 
+`propagateTraceHeaderCorsUrls`에 BE URL 패턴(`api.orino.dev`)을 등록해야 작동.
+
+### 7.3 FE SDK 구성
+
+**패키지**:
+- `@grafana/faro-react` (React 통합, ErrorBoundary 포함)
+- `@grafana/faro-web-tracing` (OTel 트레이싱)
+
+**초기화 (`fe/src/main.tsx`)**:
 ```typescript
-interface ErrorLog {
-  type: "api" | "render" | "unhandled";
-  message: string;
-  url?: string;       // api only
-  status?: number;    // api only
-  stack?: string;     // render/unhandled
-  timestamp: string;  // ISO8601
+import { initializeFaro, getWebInstrumentations, ReactIntegration,
+         createReactRouterV6Options, initializeReactRouterV6Instrumentation } from '@grafana/faro-react';
+import { TracingInstrumentation } from '@grafana/faro-web-tracing';
+
+initializeFaro({
+  url: import.meta.env.VITE_FARO_URL,      // https://telemetry.orino.dev/collect
+  apiKey: import.meta.env.VITE_FARO_KEY,
+  app: { name: 'orino-fe', version: __APP_VERSION__, environment: import.meta.env.MODE },
+  instrumentations: [
+    ...getWebInstrumentations(),
+    new TracingInstrumentation({
+      instrumentationOptions: {
+        propagateTraceHeaderCorsUrls: [/https:\/\/api\.orino\.dev\/.*/],
+      },
+    }),
+    new ReactIntegration({ router: createReactRouterV6Options({ ... }) }),
+  ],
+});
+```
+
+**App.tsx**: 기존 `ErrorBoundary`를 `@grafana/faro-react`의 `FaroErrorBoundary`로 교체 또는 직접 `faro.api.pushError(error)` 호출.
+
+### 7.4 Alloy faro.receiver 구성
+
+**추가 파일**: `infra/helm/alloy/values.yaml`
+
+```river
+faro.receiver "app_receiver" {
+  server {
+    listen_address           = "0.0.0.0"
+    listen_port              = 12347
+    cors_allowed_origins     = ["https://orino.dev"]
+    api_key                  = env("FARO_API_KEY")
+    max_allowed_payload_size = "10MiB"
+    rate_limiting {
+      rate = 100
+    }
+  }
+  sourcemaps { }
+  output {
+    logs   = [loki.process.json_parse.receiver]           // 기존 파이프라인 재사용
+    traces = [otelcol.exporter.otlp.tempo.input]          // 기존 tempo exporter 재사용
+  }
 }
 ```
+
+### 7.5 외부 노출
+
+`telemetry.orino.dev` 서브도메인을 Istio Gateway + VirtualService로 Alloy Service(12347 포트)에 라우팅. CORS는 Alloy가 처리.
+
+### 7.6 API Key 관리
+
+SealedSecret(`alloy-faro-secret`)으로 API key 관리. FE는 public key처럼 번들에 포함(노출되어도 rate limit·CORS가 방어).
+
+### 7.7 Source Map 업로드 (선택)
+
+prod 빌드의 minified 스택트레이스를 원본 파일/라인으로 복원하려면 [`faro-javascript-bundler-plugins`](https://github.com/grafana/faro-javascript-bundler-plugins)의 Vite 플러그인 사용. 초기 도입 시 생략 가능, 필요해지면 추가.
 
 ## 8. 배포·시크릿 구성
 
@@ -268,13 +336,22 @@ SealedSecret 갱신은 `.secrets` 참조([CLAUDE.md](https://github.com/wcorn/or
 
 ## 11. 알려진 gap · 향후 개선
 
-### 11.1 FE client-logs 수신 엔드포인트 부재
+### 11.1 FE 에러 트래킹 미작동 → Faro 전환 예정
 
-**현상**: FE `error-logger.ts`가 prod에서 `/api/client-logs`로 sendBeacon 전송하나, BE에 해당 컨트롤러 없음 → 에러 로그 유실.
+**현상**: FE `error-logger.ts`가 prod에서 `/api/client-logs`로 sendBeacon 전송하나, BE에 해당 컨트롤러 없어 에러 로그 유실 중.
 
-**대응**: BE `ClientLogController` 추가 + MDC로 구조화 로깅 → Loki 자동 수집.
+**결정**: BE proxy 방식(#292)은 **폐기**. Grafana Faro로 전환 (§7 설계).
 
-관련 이슈: wcorn/orino#292
+이유:
+- LGTM 스택과 공식 통합 (Loki·Tempo에 자동 라우팅)
+- Web Vitals·세션·자동 계측 기본 제공
+- BE 공격 표면 증가 회피
+- 자체 fetch/XHR 트레이싱 + BE와 traceparent 연결 → E2E 트레이스
+
+관련 이슈:
+- wcorn/orino#292 (폐기, Faro 이슈로 대체)
+- wcorn/orino#296 Infra: Alloy faro.receiver + telemetry.orino.dev 노출
+- wcorn/orino#297 FE: Faro Web SDK 도입 (#296 블록)
 
 ### 11.2 Alertmanager 알림 규칙 미구성
 §10 참조.

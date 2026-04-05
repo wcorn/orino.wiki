@@ -288,14 +288,16 @@ React Router v7으로 구성한다.
 
 사용처: Tools(타이머 알림), Planner(예정: 일정/복습 알림) 등
 
-### 에러 트래킹
+### FE 관측성 (Faro)
 
-브라우저 에러를 서버로 수집하여 Grafana Loki에서 조회한다.
+브라우저 에러·로그·Web Vitals·트레이스를 Grafana Faro Web SDK로 수집하여 Loki/Tempo에 전송한다.
 
 - 상세: [관측성 (Observability)](Observability) §7
-- ErrorBoundary(렌더링) + Axios 인터셉터(API) + 전역 핸들러(`window.error`, `unhandledrejection`)
-- 전송: `navigator.sendBeacon('/api/client-logs', JSON)` (prod), `console.error` (dev)
-- 유틸: `shared/error/error-logger.ts`
+- 패키지: `@grafana/faro-react` + `@grafana/faro-web-tracing`
+- 초기화: `main.tsx`의 `initializeFaro()`
+- 자동 수집: ErrorBoundary, console, Web Vitals, 라우트 변경, fetch/XHR 트레이스
+- BE 연결: fetch 요청에 `traceparent` 주입 → BE Tempo span과 단일 트레이스 병합
+- 전송 대상: Alloy `faro.receiver` (`telemetry.orino.dev`)
 
 ## 8. 선택 근거
 
