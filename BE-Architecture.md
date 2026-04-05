@@ -276,6 +276,16 @@ subprojects {
 2. Redis가 필요하면 `orino-domain-redis`에도 추가
 3. `orino-app-api`에 `{도메인}/controller/`, `{도메인}/service/`, `{도메인}/dto/` 패키지 추가
 
+## 7-1. 관측성
+
+BE는 Micrometer + OpenTelemetry로 계측하고 구조화 로깅(JSON)을 Loki에 전송한다.
+
+- 로깅: `logback-spring.xml` + `MdcLoggingFilter` (`requestId`, `userId`, `traceId` MDC 주입)
+- 메트릭: Micrometer Prometheus Registry (관리 포트 9090)
+- 트레이스: `micrometer-tracing-bridge-otel` → Alloy(OTLP) → Tempo
+
+상세: [관측성 (Observability)](Observability)
+
 ## 8. 선택 근거
 
 | 결정 | 대안 | 선택 이유 |

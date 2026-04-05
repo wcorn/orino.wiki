@@ -288,6 +288,15 @@ React Router v7으로 구성한다.
 
 사용처: Tools(타이머 알림), Planner(예정: 일정/복습 알림) 등
 
+### 에러 트래킹
+
+브라우저 에러를 서버로 수집하여 Grafana Loki에서 조회한다.
+
+- 상세: [관측성 (Observability)](Observability) §7
+- ErrorBoundary(렌더링) + Axios 인터셉터(API) + 전역 핸들러(`window.error`, `unhandledrejection`)
+- 전송: `navigator.sendBeacon('/api/client-logs', JSON)` (prod), `console.error` (dev)
+- 유틸: `shared/error/error-logger.ts`
+
 ## 8. 선택 근거
 
 | 결정 | 대안 | 선택 이유 |

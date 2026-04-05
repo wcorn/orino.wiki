@@ -27,6 +27,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [인프라 아키텍처](Infra-Architecture)
 - [CI/CD 파이프라인](CICD-Pipeline)
 - [환경 설정 가이드](Environment-Config)
+- [관측성 (Observability)](Observability)
 
 ### 공통
 

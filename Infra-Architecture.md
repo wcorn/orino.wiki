@@ -132,6 +132,12 @@ Pod (Istio sidecar 자동 주입)
 
 상세: [CI/CD 파이프라인](CICD-Pipeline)
 
+## 6-1. 관측성 스택
+
+Loki(로그) · Thanos(메트릭) · Tempo(트레이스) · Alloy(수집) · Grafana(조회) + S3 장기저장으로 구성된 self-hosted LGTM 스택을 운영한다.
+
+상세: [관측성 (Observability)](Observability)
+
 ```
 PR → CI (빌드/테스트/린트) → 머지 → CD (이미지 빌드 → GHCR)
     → Image Updater (digest 감지 → Git 커밋) → ArgoCD (클러스터 동기화)
