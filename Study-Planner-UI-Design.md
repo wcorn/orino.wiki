@@ -1,5 +1,31 @@
 # 화면 설계: Study Planner
 
+## 0. 라우팅 및 네비게이션
+
+Study Planner는 `/planner/*` 하위에 위치한다. 메인 대시보드([Main-Dashboard](Main-Dashboard))에서 Planner 카드 클릭 시 진입한다.
+
+### 경로 매핑
+
+| 화면 | 경로 |
+|------|------|
+| 일간 캘린더 (기본) | `/planner` |
+| 주간 캘린더 | `/planner/weekly` |
+| 월간 캘린더 | `/planner/monthly` |
+| 대시보드 | `/planner/dashboard` |
+| 카테고리 관리 | `/planner/categories` |
+| 목표 관리 | `/planner/goals` |
+| 목표 상세 | `/planner/goals/:id` |
+| 학습 자료 관리 | `/planner/materials` |
+| 학습 자료 상세 | `/planner/materials/:id` |
+| 루틴 관리 | `/planner/routines` |
+| 할 일 관리 | `/planner/todos` |
+| 고정 일정 관리 | `/planner/fixed-schedules` |
+| 설정 | `/planner/settings` |
+
+### 메인 대시보드 복귀
+- Planner 헤더의 orino 로고 클릭 → `/home`
+- 뒤로가기(←) 버튼은 Planner 대시보드(`/planner`)에서 표시 → `/home` 이동
+
 ## 1. 레이아웃
 
 ### 1.1 데스크톱

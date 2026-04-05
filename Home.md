@@ -7,6 +7,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 ### 기획
 
 - [PRD](PRD)
+- [메인 대시보드](Main-Dashboard)
 
 ### BE
 
@@ -50,3 +51,4 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 - [Tools 모듈 개요](Tools-Module)
 - [메이플 재획 타이머](Tools-Timer)
+- [미결 사항](Tools-Open-Items)
