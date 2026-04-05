@@ -474,7 +474,7 @@ Client                         Backend
 | 반복 인스턴스 | 런타임 계산 | 업계 표준, 규칙 변경 시 재생성 불필요 |
 | 배치 서비스 | orino-app-batch 분리 + ShedLock | HPA 환경 대비, 모듈 성장 대비 |
 | 스트릭 달성 | 100% 완료, 오전 9시 정산, 프리즈 자동 | 자정 넘겨서 공부 마무리 반영 |
-| Redis 용도 | 인증 토큰만 사용 ([인증 모듈](Architecture) 참조) | 단일 사용자이므로 스케줄 캐싱 불필요 |
+| Redis 용도 | 인증 토큰만 사용 ([인증 모듈](Auth-Architecture) 참조) | 단일 사용자이므로 스케줄 캐싱 불필요 |
 | member_id | 전 테이블에 포함 | 멀티유저 확장 대비 |
 | 외부 연동 | Google Calendar API (Phase 4) | OAuth2 + REST API |
 | 엔진 성능 | 인덱스 + dirty flag 충분 | 단일 사용자, 소량 데이터 |

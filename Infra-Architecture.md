@@ -130,20 +130,20 @@ Pod (Istio sidecar 자동 주입)
 
 ## 6. CI/CD 파이프라인
 
-상세: [CI/CD 파이프라인](CICD-Pipeline)
-
-## 6-1. 관측성 스택
-
-Loki(로그) · Thanos(메트릭) · Tempo(트레이스) · Alloy(수집) · Grafana(조회) + S3 장기저장으로 구성된 self-hosted LGTM 스택을 운영한다.
-
-상세: [관측성 (Observability)](Observability)
-
 ```
 PR → CI (빌드/테스트/린트) → 머지 → CD (이미지 빌드 → GHCR)
     → Image Updater (digest 감지 → Git 커밋) → ArgoCD (클러스터 동기화)
 ```
 
-## 7. 시크릿 관리
+상세: [CI/CD 파이프라인](CICD-Pipeline)
+
+## 7. 관측성 스택
+
+Loki(로그) · Thanos(메트릭) · Tempo(트레이스) · Alloy(수집) · Grafana(조회) + S3 장기저장으로 구성된 self-hosted LGTM 스택을 운영한다.
+
+상세: [관측성 (Observability)](Observability)
+
+## 8. 시크릿 관리
 
 ```
 평문 Secret → kubeseal로 암호화 → SealedSecret YAML → Git 커밋
@@ -155,13 +155,13 @@ ArgoCD 동기화 → Sealed Secrets Controller → Secret 복호화 → Pod에 �
 - 시크릿이 필요한 Chart는 `templates/sealedsecret.yaml`에 암호화된 데이터를 정의
 - 평문 `.env`, `Secret` YAML은 절대 Git에 커밋하지 않는다
 
-## 8. 스토리지
+## 9. 스토리지
 
 - 분산 블록 스토리지(Longhorn)를 기본 StorageClass로 사용
 - PersistentVolumeClaim으로 영구 데이터 관리 (DB 등)
 - 캐시(Redis)는 영구 스토리지 없이 인메모리 운영
 
-## 9. 로컬 개발 환경
+## 10. 로컬 개발 환경
 
 ```yaml
 # docker-compose.yml
@@ -175,7 +175,7 @@ services:
 - BE는 `Dockerfile.dev`로 핫 리로드 개발
 - FE는 로컬 `npm run dev`로 개발 (Vite 프록시 → BE 컨테이너)
 
-## 10. 새 컴포넌트 추가 가이드
+## 11. 새 컴포넌트 추가 가이드
 
 ### 외부 Helm Chart 추가 시
 
@@ -192,7 +192,7 @@ services:
 3. `.github/workflows/{name}-cd.yml` — 이미지 빌드/푸시 워크플로우 생성
 4. ArgoCD Image Updater에 이미지 감시 대상 추가
 
-## 11. 선택 근거
+## 12. 선택 근거
 
 | 결정 | 대안 | 선택 이유 |
 |------|------|----------|
