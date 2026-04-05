@@ -309,6 +309,25 @@ Study Planner는 `/planner/*` 하위에 위치한다. 메인 대시보드([Main-
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+### 7.1 위젯 ↔ API 매핑
+
+| 위젯 | API | 주요 필드 |
+|------|-----|----------|
+| 목표별 진행률 | `GET /api/dashboard/summary` | `goals[].progressPercent`, `paceStatus`, `expectedCompletionDate` |
+| 이번 주 요약 | `GET /api/dashboard/summary` | `thisWeek.studyMinutes`, `reviewCompletionRate`, `categoryBreakdown` |
+| 스트릭 | `GET /api/dashboard/summary` | `streaks.overall`, `streaks.routines`, `freezeRemaining` |
+| 연간 히트맵 | `GET /api/dashboard/heatmap` | `days[].date`, `achievementRate` |
+| 통계 (이번 달) | `GET /api/dashboard/statistics` | `totalStudyMinutes`, `reviewCompletionRate`, `categoryBreakdown` |
+
+### 7.2 구현 시 결정할 사항
+
+아래 항목은 실제 구현 시점에 확정한다. 지금 고정할 경우 구현 중 재작성 가능성이 높아 의도적으로 스펙을 유보한다.
+
+- 위젯 클릭 시 드릴다운 경로 (예: 목표 카드 → 목표 상세, 히트맵 셀 → 해당 일간 뷰)
+- Loading / Empty / Error state 디자인 (신규 사용자, 데이터 없음 등)
+- React Query `staleTime`·refetch 정책, 블록 완료 시 invalidation 범위
+- 반응형 그리드 배치 (모바일 1열 / 태블릿·데스크탑 2열)
+
 ---
 
 ## 8. 목표 관리

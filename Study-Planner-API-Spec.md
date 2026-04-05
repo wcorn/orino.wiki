@@ -128,10 +128,9 @@ Base URL: `/api`
 
 | Method | Path | 설명 |
 |--------|------|------|
-| GET | `/api/dashboard/summary` | 대시보드 요약 |
-| GET | `/api/dashboard/streaks` | 스트릭 정보 |
+| GET | `/api/dashboard/summary` | 대시보드 요약 (목표·이번 주·스트릭·오늘 진행) |
 | GET | `/api/dashboard/heatmap` | 히트맵 데이터 |
-| GET | `/api/dashboard/statistics` | 통계 |
+| GET | `/api/dashboard/statistics` | 기간별 통계 |
 
 ### 3.11 일일 회고
 
@@ -1375,15 +1374,20 @@ Request body 없음. **Response 200** — 완료된 할 일 객체 반환 (statu
         "id": 1,
         "title": "백엔드 취업 준비",
         "progressPercent": 32,
-        "paceStatus": "ON_TRACK"
+        "paceStatus": "ON_TRACK",
+        "expectedCompletionDate": "2026-11-20"
       }
     ],
     "thisWeek": {
       "studyMinutes": 860,
-      "reviewCompletionRate": 85
+      "reviewCompletionRate": 85,
+      "categoryBreakdown": [
+        { "categoryId": 1, "name": "프로그래밍", "color": "#FF9800", "percent": 62 },
+        { "categoryId": 2, "name": "알고리즘", "color": "#9C27B0", "percent": 38 }
+      ]
     },
     "streaks": {
-      "overall": { "currentCount": 23, "longestCount": 30 },
+      "overall": { "currentCount": 23, "longestCount": 30, "freezeRemaining": 2 },
       "routines": [
         { "routineId": 1, "title": "헬스", "currentCount": 15 },
         { "routineId": 2, "title": "영어", "currentCount": 23 }
@@ -1396,6 +1400,11 @@ Request body 없음. **Response 200** — 완료된 할 일 객체 반환 (statu
   }
 }
 ```
+
+필드 설명:
+- `goals[].expectedCompletionDate`: 현재 pace 기반으로 목표 완료 예상일 (paceStatus 계산과 동일 로직)
+- `thisWeek.categoryBreakdown`: 이번 주 카테고리별 학습 시간 비율 (percent는 정수)
+- `streaks.overall.freezeRemaining`: 이번 달 남은 프리즈 횟수 (`preferences.streakFreezePerMonth` 기준)
 
 ---
 
