@@ -1,0 +1,147 @@
+# 보안 위협 모델
+
+orino의 보안 위협 식별·완화 전략. 단일 사용자 + 셀프 호스트 환경 기준.
+
+## 1. 자산 식별
+
+보호해야 할 자산과 가치.
+
+| 자산 | 민감도 | 영향 |
+|------|--------|------|
+| 학습 데이터 (목표·복습·일정) | 중 | 개인 정보지만 금전적 가치 낮음 |
+| 로그인 비밀번호 | 높음 | 탈취 시 서비스 완전 접근 |
+| JWT 서명 키 | 높음 | 탈취 시 토큰 위조 가능 |
+| DB 접근 정보 | 높음 | DB 완전 접근 |
+| Kubernetes cluster 접근 | 치명 | 인프라 완전 접근 |
+| GitHub repo 쓰기 권한 | 치명 | 코드·인프라 임의 배포 가능 |
+| S3/MinIO 접근 | 중 | 백업·로그 열람/삭제 |
+
+## 2. 위협 시나리오
+
+### 2.1 외부 위협 (인터넷 경유)
+
+| 위협 | 가능성 | 영향 | 완화 |
+|------|--------|------|------|
+| 무차별 로그인 시도 | 중 | 낮음 (BCrypt) | Rate limit·IP 차단 (향후) |
+| SQL Injection | 낮음 | 높음 | JPA parameterized query 강제 |
+| XSS | 낮음 | 중 | React 기본 escape + CSP 헤더 |
+| CSRF | 낮음 | 중 | JWT Authorization 헤더 (쿠키 미사용) |
+| DDoS | 낮음 | 중 | Cloudflare 기본 보호 |
+| Public endpoint 정보 노출 | 중 | 낮음 | Swagger prod 비활성·민감 에러 메시지 마스킹 |
+
+### 2.2 봇/크롤러
+
+| 위협 | 완화 |
+|------|------|
+| 자동화 스캐너 | Cloudflare bot protection, 비정상 트래픽 Istio rate limit |
+| 취약점 스캔 | Actuator `/actuator` 외부 미노출 (관리 포트 9090 내부 only) |
+
+### 2.3 공급망 공격
+
+| 위협 | 완화 |
+|------|------|
+| 악성 의존성 | Dependabot 스캔, trivy 컨테이너 이미지 스캔 (이미 적용: 커밋 18f7cb4) |
+| GitHub Actions 변조 | `@sha`로 action 버전 고정 |
+| base image 변조 | 공식 이미지 digest 고정, 정기 재빌드 |
+
+### 2.4 내부 위협 (운영자 실수)
+
+| 위협 | 완화 |
+|------|------|
+| .env 평문 커밋 | `.gitignore`·`.secrets` 분리 ([CLAUDE.md](https://github.com/wcorn/orino/blob/main/CLAUDE.md)) |
+| kubeconfig 유출 | 1Password 저장, 기기 fullDisk encryption |
+| destructive 명령 실수 | `kubectl` 직접 배포 금지, ArgoCD만 사용 |
+| 잘못된 SealedSecret 커밋 | kubeseal은 `ssh note1`에서만 수행 |
+
+## 3. 현재 방어 계층
+
+### 3.1 네트워크
+
+```
+Internet
+   │
+   ▼
+Cloudflare Tunnel (DDoS, WAF 기본, TLS 자동)
+   │
+   ▼
+Istio Gateway (호스트 기반 라우팅)
+   │
+   ▼
+Pod (Istio sidecar, mTLS 지원)
+```
+
+- **LoadBalancer·NodePort 미사용** → 외부에서 클러스터 IP 직접 접근 불가
+- Cloudflare가 origin IP 은닉
+- 관리 포트(9090, 3000 등)는 내부 네트워크에만 노출
+
+### 3.2 인증·인가
+
+| 계층 | 방식 |
+|------|------|
+| BE API | JWT (Access 30분 + Refresh 14일 Redis 저장) |
+| Password | BCrypt 해시 (강도 기본값) |
+| K8s API | kubeconfig (1Password 저장) |
+| ArgoCD UI | SSO 미적용, 내부 네트워크 only |
+| Grafana | 관리자 계정 + SealedSecret |
+
+### 3.3 시크릿 관리
+
+- **SealedSecret**: 평문 Secret 커밋 금지. `.secrets` 로컬 파일만 유지(gitignored)
+- **환경 변수**: prod는 SealedSecret에서 주입, local은 docker-compose
+- **GitHub Actions secrets**: GHCR 토큰·기타 CI 시크릿
+
+### 3.4 이미지·코드
+
+- **Trivy**: 컨테이너 이미지 취약점 스캔 (CI)
+- **Dependabot**: 의존성 알림
+- **Checkstyle / ESLint**: 코드 품질
+
+## 4. 미흡한 영역
+
+현재 미구축된 보안 통제. 단일 사용자라 위험도는 낮지만 인지는 필요.
+
+| 영역 | 현재 상태 | 향후 |
+|------|---------|------|
+| Rate limiting (로그인) | 없음 | Istio EnvoyFilter·Spring Security로 추가 검토 |
+| CSP 헤더 | 없음 | React 빌드 시 meta/Nginx 설정 |
+| 보안 헤더 (HSTS 등) | Cloudflare 기본값 의존 | 명시적 설정 검토 |
+| Audit log | Loki의 애플리케이션 로그만 | Kubernetes audit log·Istio access log 별도 인덱싱 |
+| Network Policy | 없음 | 네임스페이스·Pod 간 통신 최소화 |
+| 2FA (login) | 없음 | 단일 사용자라 유예 |
+| 비밀번호 만료 정책 | 없음 | 단일 사용자라 유예 |
+
+## 5. 대응 절차 (계정·키 탈취 의심 시)
+
+```
+1. 즉시 BE Pod scale to 0 (서비스 중단)
+2. 비밀번호 재설정 (DB에 BCrypt 해시 직접 업데이트)
+3. JWT 서명 키 rotation (SealedSecret 재발급)
+4. Redis flush (모든 Refresh Token 무효화)
+5. 감사: Loki에서 최근 로그인·토큰 발급 이력 확인
+6. 서비스 재개
+```
+
+**K8s·GitHub·Cloudflare 키 탈취 의심 시**:
+```
+1. 해당 토큰 즉시 revoke (GitHub Settings, Cloudflare Dashboard, K8s ServiceAccount)
+2. 새 토큰 발급·저장
+3. Git 커밋 이력·GitHub Actions 로그 감사
+4. 필요 시 SealedSecret master key rotation
+```
+
+## 6. 정기 점검 항목
+
+분기 1회 확인.
+
+- [ ] GitHub repo collaborators·SSH 키 목록 점검
+- [ ] Cloudflare Tunnel·DNS 설정 이상 여부
+- [ ] Dependabot/Trivy 경고 잔량
+- [ ] SealedSecret master key 백업 확인
+- [ ] 비정상 로그인 시도 (Loki audit log)
+
+## 7. 관련 문서
+
+- [인프라 아키텍처](Infra-Architecture) §7 시크릿 관리
+- [인증 모듈 API](Auth-API-Spec)
+- [환경 설정 가이드](Environment-Config)
+- [장애 대응 런북](Incident-Runbook)

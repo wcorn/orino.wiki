@@ -8,11 +8,13 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 - [PRD](PRD)
 - [메인 대시보드](Main-Dashboard)
+- [성공 지표](Success-Metrics)
 
 ### BE
 
 - [코드 아키텍처](BE-Architecture)
 - [에러 처리 컨벤션](BE-Error-Convention)
+- [DB 마이그레이션](DB-Migration)
 - [테스트 전략](Test-Strategy)
 
 ### FE
@@ -28,6 +30,10 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [CI/CD 파이프라인](CICD-Pipeline)
 - [환경 설정 가이드](Environment-Config)
 - [관측성 (Observability)](Observability)
+- [릴리즈·버전 관리](Release-Management)
+- [백업·복구 전략](Backup-Recovery)
+- [장애 대응 런북](Incident-Runbook)
+- [보안 위협 모델](Security-Model)
 
 ### 공통
 
