@@ -1,32 +1,25 @@
-# 시스템 아키텍처: Study Planner
+# 시스템 아키텍처: Study Planner (v1)
+
+> **v1 범위**: 학습 자료 + 단위 + SM-2 기반 복습 사이클. 자동 스케줄링 엔진, 캘린더 블록 뷰, 배치 서비스는 v1 범위 외.
 
 ## 1. 전체 구조
 
 ```
 ┌──────────────────┐      ┌──────────────────────────────┐      ┌─────────┐
-│    Frontend      │      │          Backend             │      │  MySQL   │
-│    (React)       │─────▶│       (Spring Boot)          │─────▶│         │
-│    + PWA         │◀─────│                              │◀─────│         │
+│    Frontend      │      │          Backend             │      │  MySQL  │
+│    (React)       │─────▶│       (Spring Boot API)       │─────▶│         │
+│                  │◀─────│                              │◀─────│         │
 └──────────────────┘      │  ┌────────────────────────┐  │      └─────────┘
-                          │  │  Scheduling Engine     │  │
-                          │  │  (핵심 비즈니스 로직)    │  │      ┌─────────┐
+                          │  │  ReviewSchedulerService │  │
+                          │  │  (SM-2 알고리즘)         │  │      ┌─────────┐
                           │  └────────────────────────┘  │─────▶│  Redis   │
-                          └──────────────────────────────┘      └─────────┘
-                                                                     
-                          ┌──────────────────────────────┐
-                          │       Batch Service          │
-                          │    (orino-app-batch)         │
-                          │  @Scheduled + ShedLock       │
-                          └──────────────────────────────┘
-                                       │
-                                       ▼ (Phase 4)
-                              ┌──────────────────┐
-                              │  Google Calendar  │
-                              │  API              │
-                              └──────────────────┘
+                          └──────────────────────────────┘      │ (인증만)  │
+                                                                 └─────────┘
 ```
 
 기존 인증 모듈과 동일한 인프라(MySQL, Redis, K8s)를 공유한다.
+
+**v1에는 배치 서비스(orino-app-batch)가 없다.** 향후 v3 자동 스케줄링이 부활할 때 다시 도입한다.
 
 ## 2. 백엔드 모듈 구조
 
@@ -34,28 +27,12 @@
 
 ```
 be/
-├── orino-app-api/          # API 서버 (HPA 스케일 아웃)
-├── orino-app-batch/        # 배치 서버 (단일 레플리카, ShedLock)
+├── orino-app-api/          # API 서버
 ├── orino-domain-rdb/       # 공유 도메인 (엔티티, 리포지토리)
+├── orino-domain-redis/     # 인증 토큰
+├── orino-core-web/         # 공통 웹 설정
 └── orino-common/           # 공유 유틸
 ```
-
-### orino-app-batch
-
-배치 서비스는 API 서비스와 분리된 별도 Spring Boot 애플리케이션이다.
-
-- @Scheduled로 잡 실행, ShedLock(MySQL 기반)으로 분산 락
-- K8s Deployment 단일 레플리카 (HPA 미적용)
-- orino-domain-rdb 모듈을 공유하여 엔티티/리포지토리 중복 없음
-- 모듈 추가 시 배치 서비스에 잡만 추가
-
-배치 잡 목록:
-
-| 잡 | 시점 | 내용 |
-|---|------|------|
-| OVERDUE 전이 | 매일 오전 9시 | scheduled_date < today인 PENDING 복습 → OVERDUE |
-| 스트릭 정산 | 매일 오전 9시 | 전날 달성 판정 (100% 완료) → 스트릭 갱신/프리즈 자동 사용 |
-| 연속 미완료 감지 | 매일 오전 9시 | N일 연속 미완료 시 리스케줄링 트리거 플래그 |
 
 ### 백엔드 패키지 구조
 
@@ -63,418 +40,190 @@ be/
 
 ```
 planner/
-├── category/                   # 카테고리
-├── goal/                       # 목표 + 마일스톤
-├── schedule/                   # 고정 일정
-├── routine/                    # 루틴/습관
-├── todo/                       # 할 일
-├── material/                   # 학습 자료 + 학습 단위
-├── review/                     # 복습
-├── calendar/                   # 일간 스케줄 + 블록
-└── preference/                 # 사용자 설정
+├── material/    # study_material, study_unit
+└── review/      # review_schedule
 ```
 
 **orino-app-api** (`ds.project.orino.planner/`):
 
 ```
 planner/
-├── category/                   # controller, service, dto
-├── goal/
-├── schedule/
-├── routine/
-├── todo/
-├── material/
-├── review/
-├── scheduling/                 # 스케줄링 엔진 (Application Service)
-│   └── engine/
-├── calendar/
-├── dashboard/
-└── preference/
+├── material/    # controller, service, dto (자료/단위 CRUD)
+└── review/      # controller, service, dto (오늘 복습, 평가)
+    └── sm2/     # SM-2 알고리즘 구현 (도메인 서비스)
 ```
 
-**orino-app-batch** (`ds.project.orino.batch/`):
+## 3. 복습 시스템 (SM-2)
+
+서비스의 핵심 비즈니스 로직이다. **단위 완료 시 첫 복습 1건만 생성**, **복습 평가 시 다음 복습 1건 생성**.
+
+### 3.1 첫 복습 생성
 
 ```
-batch/
-├── config/                     # ShedLock, Scheduler 설정
-├── review/                     # OVERDUE 전이 잡
-├── streak/                     # 스트릭 정산 잡
-└── rescheduling/               # 연속 미완료 감지 잡
-```
-
-## 3. 스케줄링 엔진
-
-서비스의 핵심이다. 특정 날짜의 스케줄을 생성하는 역할을 한다.
-
-### 3.1 전체 흐름
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    SchedulingEngine                          │
-│                                                             │
-│  ① AvailabilityCalculator                                   │
-│     날짜 → 가용 시간 블록 목록                                 │
-│                                                             │
-│  ② ItemCollector                                            │
-│     날짜 기준으로 스케줄링 대상 항목 수집                        │
-│                                                             │
-│  ③ ItemPrioritizer                                          │
-│     수집된 항목을 우선순위로 정렬                                │
-│                                                             │
-│  ④ BlockPlacer                                              │
-│     항목을 가용 시간 블록에 배치                                 │
-│     (집중시간, 휴식, 선호 시간대, 시간 할당 반영)                 │
-│                                                             │
-│  ⑤ OverflowHandler                                          │
-│     배치 못한 항목 → 다음 날 이월, 경고 생성                     │
-│                                                             │
-│  Output: DailySchedule (시간 블록 목록)                       │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### 3.2 가용시간 계산 (AvailabilityCalculator)
-
-```
-입력: 날짜, 사용자 설정
-처리:
-  1. 하루 시작/종료 시각 (예: 07:00~24:00)
-  2. 고정 일정 조회 → 해당 시간 제거 (런타임 계산: 반복 규칙으로 해당 날짜 적용 여부 판정)
-  3. 루틴 조회 → 선호 시간대에 배치, 해당 시간 제거 (런타임 계산)
-출력: 자유 시간 블록 목록 [TimeSlot(start, end), ...]
-```
-
-### 3.3 항목 수집 (ItemCollector)
-
-해당 날짜에 스케줄링해야 할 항목을 수집한다.
-
-```
-수집 대상:
-  - 밀린 복습 (scheduled_date < 오늘, 미완료)
-  - 오늘 예정 복습 (scheduled_date = 오늘)
-  - 마감 임박 할 일 (deadline 3일 이내)
-  - 학습 단위 (활성 자료, 미완료, sort_order 순서대로)
-  - 기한 없는 할 일
-```
-
-### 3.4 우선순위 정렬 (ItemPrioritizer)
-
-기본 우선순위 (사용자 커스터마이징 가능):
-
-```
-1. 밀린 복습
-2. 오늘 예정 복습
-3. 마감 임박 할 일
-4. 데드라인 임박 학습
-5. 일반 신규 학습
-6. 기한 없는 할 일
-```
-
-동일 순위 내 정렬:
-- 복습: 오래된 것 먼저
-- 할 일: 마감일 가까운 순 → 우선순위 높은 순
-- 학습: 데드라인 가까운 순 → 시간 할당 반영
-
-### 3.5 블록 배치 (BlockPlacer)
-
-```
-for each item in prioritized_items:
-    required_time = item.estimated_duration
-    
-    // 집중시간 분할 (예: 50분 학습 + 10분 휴식)
-    blocks = split_by_focus_time(required_time)
-    
-    for each block:
-        slot = find_best_slot(free_slots, block, user_preference)
-        if slot found:
-            place(block, slot)
-            update(free_slots)
-        else:
-            overflow(item)  // 용량 초과
-            break
-```
-
-시간대 선호 반영:
-- 아침형: 이른 시간 블록부터 채움
-- 저녁형: 늦은 시간 블록부터 채움
-
-시간 할당 반영 (3계층):
-1. 해당 날짜의 일별 오버라이드(material_daily_override)가 있으면 그 시간 사용
-2. 없으면 과목별 기본 시간(material_allocation.default_minutes) 사용
-3. 과목별 시간 합계가 자유시간을 초과하면 경고 생성
-
-### 3.6 용량 초과 처리 (OverflowHandler)
-
-```
-배치 못한 항목 처리:
-  - 우선순위 낮은 항목부터 다음 날로 이월
-  - 데드라인 있는 항목이 이월되면 경고 생성
-  - 경고 내용: "X 데드라인까지 여유가 N일 남았습니다"
-  - 과목별 시간 합계 > 자유시간이면 시간 할당 조정 알림
-```
-
-### 3.7 데드라인 역산
-
-```
-입력: 학습 자료 (남은 단위 수, 데드라인)
-처리:
-  1. 오늘 ~ 데드라인 사이 가용 학습일 계산 (휴식일 제외)
-  2. 하루 필요량 = ceil(남은 단위 / 가용 학습일)
-  3. 현재 페이스와 비교 → 상태 판정 (앞서감/정상/지연)
-출력: 하루 필요 학습량, 달성 가능 여부
-```
-
-## 4. 스케줄 저장 모델
-
-스케줄은 **생성 후 저장** 방식이다.
-
-```
-일간 스케줄 조회 요청
-       │
-       ▼
-해당 날짜 스케줄이 DB에 있는가?
-       │
-  ┌────┴────┐
-  │ Yes     │ No
-  ▼         ▼
-변경 감지    스케줄링 엔진 실행
-  │              │
-  ├─ 변경 없음   │
-  │  → 캐시 반환  │
-  │              │
-  ├─ 변경 있음   │
-  │  → 재생성    │
-  │    (완료/고정 블록 유지)
-  │              │
-  └──────┬───────┘
-         ▼
-   DailySchedule 반환
-```
-
-### 변경 감지
-
-다음 이벤트 발생 시 해당 날짜의 스케줄을 무효화(dirty)한다:
-- 고정 일정 추가/수정/삭제
-- 루틴 추가/수정/삭제
-- 할 일 추가/수정/삭제/완료
-- 학습 단위 완료 (복습 생성으로 이후 날짜에 영향)
-- 학습 자료 일시정지/재개
-- 복습 완료/피드백 (다음 복습 일정에 영향)
-- 사용자 설정 변경
-- 시간 할당 변경 (과목별 기본 시간, 일별 오버라이드)
-
-### 재생성 규칙
-
-- `status = COMPLETED`인 블록은 그대로 유지한다
-- `is_pinned = TRUE`인 블록 (사용자가 같은 날 내에서 수동 배치한 블록)도 유지한다
-- 나머지 미완료 블록만 재배치한다
-- 과거 날짜의 스케줄은 재생성하지 않는다
-
-### 블록 수동 편집
-
-- **같은 날 블록 간**: 드래그&드롭으로 순서/시간대 변경 가능. 변경된 블록은 `is_pinned = TRUE`로 마킹
-- **다른 날로 이동**: 불가. 미루기(TOMORROW/THIS_WEEK)만 허용
-- **블록 추가/삭제**: 불가. 엔진이 결정
-
-## 5. 복습 시스템
-
-### 5.1 복습 일정 생성
-
-```
-학습 단위 완료
+학습 단위 완료 (POST /api/planner/units/{id}/complete)
      │
      ▼
-복습 주기 조회 (기본: 1, 2, 3, 7, 15, 30일)
-     │ (자료별 커스텀 주기가 있으면 그것을 사용)
-     ▼
-각 주기에 대해 ReviewSchedule 레코드 생성
-  - study_unit_id
-  - scheduled_date = 완료일 + 주기
-  - sequence = 1, 2, 3, ...
+새 review_schedule 생성:
+  - study_unit_id = unit.id
+  - sequence = 1
+  - scheduled_date = today + 1
+  - interval_days = 1
+  - ease_factor = 2.50
   - status = PENDING
 ```
 
-### 5.2 난이도 피드백 → 주기 조절
+### 3.2 SM-2 알고리즘
+
+**입력 평가 → SM-2 q-score 매핑**:
+
+| 평가 | q | 의미 |
+|------|---|------|
+| AGAIN | 0 | 다시 (실패) |
+| HARD  | 3 | 어려움 |
+| GOOD  | 4 | 보통 (정답) |
+| EASY  | 5 | 쉬움 |
+
+**다음 간격 계산**:
 
 ```
-복습 완료 + 피드백
-     │
-     ├─ 쉬움: 다음 복습 간격 × 1.5 (올림)
-     ├─ 보통: 변경 없음
-     └─ 어려움: 다음 복습 간격 × 0.7 (내림) + 추가 복습 1회 삽입
+if q < 3 (AGAIN):
+    next_interval = 1
+    new_ease = max(prev_ease - 0.20, 1.30)
+else:
+    if sequence == 1: next_interval = 1
+    elif sequence == 2: next_interval = 6
+    else: next_interval = round(prev_interval * prev_ease)
+    
+    new_ease = prev_ease + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
+    new_ease = max(new_ease, 1.30)
 ```
 
-### 5.3 놓침 처리
+> 첫 회차의 next_interval = 1, 둘째 회차 = 6은 SM-2 원본 정의를 따른다.
 
-사용자가 설정에서 선택한 정책에 따라 처리:
-
-```
-[즉시 보충]
-  - 놓친 복습의 status = OVERDUE (오전 9시 배치에서 전환)
-  - 다음 날 스케줄링에서 최우선 배치
-  - 이후 복습 주기는 유지
-
-[주기 리셋]
-  - 남은 복습 일정 삭제
-  - 놓친 시점 기준으로 복습 주기 재생성
-
-[스킵]
-  - 놓친 복습의 status = SKIPPED
-  - 다음 예정 복습은 그대로 유지
-```
-
-## 6. 리스케줄링
-
-### 6.1 하루 단위
+### 3.3 다음 복습 생성
 
 ```
-사용자가 미완료 블록에서 "미루기" 선택
-     │
-     ├─ 내일로 미루기: 해당 항목을 내일 스케줄에 추가
-     └─ 이번 주 재배치: 이번 주 남은 날에 분산
-```
-
-### 6.2 연속 실패 감지 및 처리
-
-```
-오전 9시 배치에서 N일 연속 미완료 감지 (N ≥ 2)
+복습 평가 (POST /api/planner/reviews/{id}/complete, body: {rating})
      │
      ▼
-영향받는 학습 자료 식별 (데드라인 있는 것)
+현재 복습 업데이트:
+  - status = COMPLETED
+  - rating = AGAIN | HARD | GOOD | EASY
+  - completed_at = now()
+  - elapsed_days = today - scheduled_date  (FSRS 트레이닝용)
      │
      ▼
-3가지 선택지 + 시뮬레이션 결과 제시:
-  ① 뒤로 밀기: 전체 일정 N일 후퇴 → 새 예상 완료일
-  ② 압축: 남은 기간에 밀린 양 분산 → 하루 증가량
-  ③ 데드라인 고정: 하루량 증가 → 증가량 + 달성 가능 여부
+SM-2로 다음 interval, ease 계산
      │
      ▼
-사용자 선택 → 스케줄 재생성
+새 review_schedule 생성:
+  - study_unit_id = 기존과 동일
+  - sequence = prev_sequence + 1
+  - scheduled_date = today + next_interval
+  - interval_days = next_interval
+  - ease_factor = new_ease
+  - status = PENDING
 ```
 
-## 7. 프론트엔드 구조
+> "오늘 + next_interval"이지 "scheduled_date + next_interval"이 아니다. 놓친 복습이 뒤늦게 완료되어도 다음 복습이 과거에 잡히지 않는다.
 
-폴더 구조는 [FE 코드 아키텍처](FE-Architecture)를 따른다. Study Planner가 추가하는 feature 모듈:
+### 3.4 놓친 복습
+
+별도 OVERDUE 상태를 두지 않는다. **`scheduled_date <= today AND status = PENDING`** 을 동적으로 "오늘 할 복습"으로 표시한다.
+
+- 오늘 복습 화면 = 위 조건의 모든 review_schedule (지연 일수 라벨 표시)
+- 뒤늦게 완료해도 정상 흐름과 동일하게 처리
+
+## 4. FSRS 마이그레이션 호환성
+
+v1 데이터 모델은 향후 FSRS로 마이그레이션할 때 그대로 사용 가능하도록 설계되었다.
+
+| 필드 | 용도 |
+|------|------|
+| `rating` (AGAIN/HARD/GOOD/EASY) | FSRS 4단계 평가와 동일 |
+| `interval_days` | 회차별 간격 기록 |
+| `ease_factor` | SM-2 시절 기록 (FSRS에서는 미사용이나 보존) |
+| `elapsed_days` | scheduled_date 대비 실제 경과일 (FSRS 트레이닝 입력) |
+| `scheduled_date`, `completed_at` | 회차별 timestamp |
+
+**마이그레이션 트리거**: 누적 리뷰 수 1,000건 이상 (단일 사용자 기준 약 6~12개월). FSRS Optimizer (Python)로 사용자별 파라미터를 학습 후 BE에 적용.
+
+## 5. 프론트엔드 구조
+
+폴더 구조는 [FE 코드 아키텍처](FE-Architecture)를 따른다. v1에서 추가하는 feature 모듈:
 
 ```
 features/
-├── calendar/       # 캘린더 뷰 (일간/주간/월간)
-├── goal/           # 목표 + 마일스톤
-├── material/       # 학습 자료
-├── routine/        # 루틴/습관
-├── todo/           # 할 일
-├── review/         # 복습
-├── dashboard/      # 대시보드/통계
-└── settings/       # 사용자 설정
+├── material/    # 학습 자료 + 단위
+└── review/      # 오늘 복습 + SM-2 평가 UI
 ```
 
-### 캘린더 뷰 렌더링
+### 화면 렌더링 흐름
 
 ```
-일간 뷰 렌더링:
-  1. GET /api/calendar/daily?date=2026-04-02
-  2. 응답: 시간순 정렬된 블록 목록
-  3. 각 블록을 타임라인 상 위치에 렌더링
-  4. 블록 색상: 유형별 구분 (고정=회색, 루틴=초록, 학습=파랑, 복습=보라, 할일=노랑)
-  5. 블록 탭 → 완료 API 호출 → UI 갱신
-  6. 블록 드래그&드롭 → 같은 날 내 순서/시간 변경 → reorder API 호출
+오늘 복습 화면:
+  1. GET /api/planner/reviews/today
+  2. 응답: 복습 항목 목록 (자료/단위 정보 + 다음 간격 미리보기)
+  3. 항목별 4지선다 버튼 렌더링
+  4. 버튼 클릭 → POST /api/planner/reviews/{id}/complete { rating }
+  5. 응답: { nextReview: { scheduledDate, intervalDays } } → UI에서 항목 제거 + 토스트
 ```
 
-### 빈 화면 처리
+### 빈 상태
 
-각 관리 페이지에서 데이터가 없을 때 빈 상태 메시지를 표시한다. 온보딩 가이드는 없다.
+각 페이지에서 데이터가 없을 때 빈 상태 메시지만 표시한다 (온보딩 가이드 없음).
 
-```
-"등록된 항목이 없습니다" + [추가] 버튼
-```
+## 6. 주요 API 흐름
 
-## 8. 주요 API 흐름
-
-### 8.1 일간 스케줄 조회
+### 6.1 단위 완료
 
 ```
 Client                         Backend
   │                               │
-  │  GET /api/calendar/daily      │
-  │  ?date=2026-04-02             │
+  │  POST /api/planner/units      │
+  │  /{id}/complete                │
   │──────────────────────────────▶│
-  │                               │  스케줄 존재 확인
-  │                               │  → 없거나 dirty → 엔진 실행
-  │                               │  → 있고 유효 → DB 조회
+  │                               │  unit.status = COMPLETED
+  │                               │  첫 복습 생성
+  │                               │  (sequence=1, interval=1, ease=2.50)
   │                               │
-  │  { blocks: [...] }            │
+  │  { unit, firstReview }        │
   │◀──────────────────────────────│
 ```
 
-### 8.2 블록 완료 처리
+### 6.2 복습 평가
 
 ```
 Client                         Backend
   │                               │
-  │  PATCH /api/calendar/blocks   │
-  │  /{blockId}/complete          │
+  │  POST /api/planner/reviews    │
+  │  /{id}/complete                │
+  │  { rating: "GOOD" }           │
   │──────────────────────────────▶│
-  │                               │  블록 유형별 분기:
-  │                               │  
-  │                               │  [루틴] → 루틴 체크 + 스트릭 갱신
-  │                               │  [학습] → 학습 단위 완료 + 복습 생성
-  │                               │  [복습] → 피드백 입력 대기
-  │                               │  [할일] → 할 일 완료
-  │                               │  
-  │                               │  영향받는 날짜 스케줄 dirty 마킹
+  │                               │  현재 review COMPLETED
+  │                               │  SM-2로 다음 interval/ease 계산
+  │                               │  다음 review 생성
   │                               │
-  │  { result, dailyProgress }    │
+  │  { completed, nextReview }    │
   │◀──────────────────────────────│
 ```
 
-### 8.3 복습 피드백
-
-```
-Client                         Backend
-  │                               │
-  │  POST /api/reviews            │
-  │  /{reviewId}/feedback         │
-  │  { difficulty: "EASY" }       │
-  │──────────────────────────────▶│
-  │                               │  복습 완료 처리
-  │                               │  다음 복습 간격 조절
-  │                               │  영향받는 날짜 dirty 마킹
-  │                               │
-  │  { nextReviewDate }           │
-  │◀──────────────────────────────│
-```
-
-### 8.4 블록 수동 재배치
-
-```
-Client                         Backend
-  │                               │
-  │  PUT /api/calendar/blocks     │
-  │  /{blockId}/reorder           │
-  │  { startTime, endTime }       │
-  │──────────────────────────────▶│
-  │                               │  블록 시간 변경
-  │                               │  is_pinned = TRUE 마킹
-  │                               │
-  │  { block }                    │
-  │◀──────────────────────────────│
-```
-
-## 9. 기술 결정사항
+## 7. 기술 결정사항
 
 | 결정 | 선택 | 이유 |
 |------|------|------|
-| 스케줄 저장 | DB 저장 (생성 후 저장) | 완료 상태 추적, 통계 집계에 필요 |
-| 스케줄 재생성 | dirty flag 기반 lazy 재생성 | 변경 시마다 즉시 재생성하면 불필요한 연산 발생 |
-| 완료 블록 처리 | 재생성 시 완료/고정 블록 유지 | 사용자가 이미 한 것 및 수동 배치한 것을 뒤바꾸지 않음 |
-| 블록 수동 편집 | 같은 날 내 변경만 허용 | 핵심 가치는 자동 스케줄링, 설정 조정이 올바른 해결법 |
-| 과거 스케줄 | 재생성 안 함 | 과거는 기록용, 변경할 이유 없음 |
-| 복습 주기 | DB에 개별 레코드 저장 | 각 회차별 상태 추적, 피드백 반영 |
-| 시간 할당 | 시간 기반 3계층 (전체/과목별/일별) | 퍼센트보다 직관적, 초과 시 알림 |
-| 의존성 | 삭제, sort_order 순서만 | 교차 의존성 필요 없음, 설계 단순화 |
-| 반복 인스턴스 | 런타임 계산 | 업계 표준, 규칙 변경 시 재생성 불필요 |
-| 배치 서비스 | orino-app-batch 분리 + ShedLock | HPA 환경 대비, 모듈 성장 대비 |
-| 스트릭 달성 | 100% 완료, 오전 9시 정산, 프리즈 자동 | 자정 넘겨서 공부 마무리 반영 |
-| Redis 용도 | 인증 토큰만 사용 ([인증 모듈](Auth-Architecture) 참조) | 단일 사용자이므로 스케줄 캐싱 불필요 |
+| 복습 알고리즘 | SM-2 (Anki 4단계 평가) | 검증된 표준, FSRS와 입력 포맷 동일하여 마이그레이션 용이 |
+| 첫 복습 생성 시점 | 단위 완료 시 1건만 | SM-2는 평가 결과로 다음 간격이 결정됨. 미리 6개를 생성할 수 없음 |
+| OVERDUE 상태 | 별도 컬럼 없이 동적 판단 | scheduled_date ≤ today AND status=PENDING. 단순 |
+| 놓침 정책 | 단순 누적 표시 (지연 라벨) | 즉시보충/리셋/스킵 분기 제거. 완료 시 다음 복습은 today 기준 |
+| 배치 서비스 | 도입 안 함 | v1에 주기 잡 없음. v3 스케줄링 부활 시 재도입 |
+| Redis 용도 | 인증 토큰만 | [인증 모듈](Auth-Architecture) 참조. 단일 사용자, 캐싱 불필요 |
 | member_id | 전 테이블에 포함 | 멀티유저 확장 대비 |
-| 외부 연동 | Google Calendar API (Phase 4) | OAuth2 + REST API |
-| 엔진 성능 | 인덱스 + dirty flag 충분 | 단일 사용자, 소량 데이터 |
+| 단위 의존성 | 없음 (sort_order만) | 책/강의 순서대로 진행이 일반적. 단순화 |
+
+## 8. 향후 확장 (v2 이후 예고)
+
+- **v2**: 카테고리, 목표/마일스톤. 학습 자료를 목표에 연결
+- **v3**: 자동 스케줄링 엔진, 캘린더 시간블록 뷰 (일/주/월), 리스케줄링, 고정 일정/루틴/할일, 배치 서비스(`orino-app-batch`) 부활
+- **v4**: 알림/푸시, Google Calendar 연동, OCR/URL 학습 자료 입력, PWA, 일일 회고/스트릭/히트맵
+- **v∞**: FSRS 마이그레이션 (누적 리뷰 1,000건 시점)

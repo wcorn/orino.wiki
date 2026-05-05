@@ -46,7 +46,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [API 설계](Auth-API-Spec)
 - [화면 설계](Auth-UI-Design)
 
-## 모듈 2: Study Planner
+## 모듈 2: Study Planner v1 (복습 사이클 검증 MVP)
 
 - [유스케이스](Study-Planner-Usecase)
 - [시스템 아키텍처](Study-Planner-Architecture)
@@ -55,8 +55,13 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Study-Planner-UI-Design)
 - [미결 사항](Study-Planner-Open-Items)
 
-## 모듈 3: Tools
+> v2 이후 장기 비전(목표·캘린더·자동 스케줄링 등)은 [PRD §6.A](PRD)에 보존.
+
+## 모듈 3: Tools (보류)
+
+v1 검증 이후 재개 검토. 기획 문서는 보존된다.
 
 - [Tools 모듈 개요](Tools-Module)
 - [메이플 재획 타이머](Tools-Timer)
+- [공통 사운드 시스템](Shared-Audio)
 - [미결 사항](Tools-Open-Items)
