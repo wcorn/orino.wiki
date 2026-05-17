@@ -58,6 +58,7 @@ GET /api/planner/materials?status=ACTIVE
       {
         "id": 1,
         "title": "이펙티브 자바",
+        "description": "3판 / 인사이트 / 2018년\n핵심: 객체 생성, 제네릭, enum, 람다",
         "type": "BOOK",
         "status": "ACTIVE",
         "totalUnits": 90,
@@ -76,6 +77,7 @@ GET /api/planner/materials?status=ACTIVE
 POST /api/planner/materials
 {
   "title": "이펙티브 자바",
+  "description": "3판 / 인사이트 / 2018년\n핵심: 객체 생성, 제네릭, enum, 람다",
   "type": "BOOK"
 }
 ```
@@ -87,6 +89,7 @@ POST /api/planner/materials
   "data": {
     "id": 1,
     "title": "이펙티브 자바",
+    "description": "3판 / 인사이트 / 2018년\n핵심: 객체 생성, 제네릭, enum, 람다",
     "type": "BOOK",
     "status": "ACTIVE",
     "totalUnits": 0,
@@ -99,6 +102,7 @@ POST /api/planner/materials
 
 **제약**:
 - `title`: 필수, 1~200자
+- `description`: 필수, 1~500자 (줄바꿈 포함). 기존 자료 마이그레이션 시 빈 문자열로 backfill.
 - `type`: 필수, BOOK/LECTURE/WORKBOOK/MOOC
 
 ### 4.3 자료 상세
@@ -114,6 +118,7 @@ GET /api/planner/materials/{id}
   "data": {
     "id": 1,
     "title": "이펙티브 자바",
+    "description": "3판 / 인사이트 / 2018년\n핵심: 객체 생성, 제네릭, enum, 람다",
     "type": "BOOK",
     "status": "ACTIVE",
     "totalUnits": 3,
@@ -133,6 +138,7 @@ GET /api/planner/materials/{id}
 PATCH /api/planner/materials/{id}
 {
   "title": "이펙티브 자바 3rd",
+  "description": "수정된 설명",
   "status": "COMPLETED"
 }
 ```
@@ -326,6 +332,7 @@ POST /api/planner/reviews/{id}/complete
 | 항목 | 규칙 |
 |------|------|
 | 자료 `title` | 1~200자, 비어있지 않음 |
+| 자료 `description` | 1~500자, 비어있지 않음. 줄바꿈 포함 가능 (`\n`). XSS 방지를 위해 클라이언트는 plain text로만 렌더 |
 | 단위 `title` | 1~200자, 비어있지 않음 |
 | 단위 `sortOrder` | 1 이상 정수. 같은 자료 내 중복 허용 (정렬 안정성은 id ASC fallback) |
 | `rating` | 4값 중 하나만 |

@@ -24,6 +24,7 @@
 | id | BIGINT | PK, AUTO_INCREMENT | 기본키 |
 | member_id | BIGINT | FK → member, NOT NULL | 소유자 |
 | title | VARCHAR(200) | NOT NULL | 자료 제목 |
+| description | VARCHAR(500) | NOT NULL, DEFAULT '' | 자료 설명 (plain text, 줄바꿈 허용) |
 | type | VARCHAR(10) | NOT NULL | BOOK / LECTURE / WORKBOOK / MOOC |
 | status | VARCHAR(10) | NOT NULL, DEFAULT 'ACTIVE' | ACTIVE / COMPLETED |
 | created_at | DATETIME | NOT NULL | 생성일시 |
