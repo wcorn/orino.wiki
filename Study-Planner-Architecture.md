@@ -200,7 +200,8 @@ features/
 ├── material/    # 학습 자료 CRUD (목록, 상세)
 ├── note/        # 노트 트리 사이드바 + Tiptap 에디터 + 자동 저장 훅
 ├── flashcard/   # 카드 목록 + 추가/편집 다이얼로그
-└── review/      # 오늘 복습 (앞면 → 답 공개 → 4지선다)
+├── review/      # 오늘 복습 (앞면 → 답 공개 → 4지선다)
+└── calendar/    # 복습 캘린더 (월간 그리드 + 날짜 상세 패널)
 ```
 
 ### 6.1 노트 트리 + Tiptap 통합
@@ -251,6 +252,16 @@ features/
 3. [답 보기] or Space → 뒷면 공개 + 4지선다 버튼 활성화
 4. [Again/Hard/Good/Easy] or 1/2/3/4 → POST /reviews/{id}/complete { rating }
 5. 응답 → 토스트 + 다음 카드로
+```
+
+**복습 캘린더**
+```
+1. GET /api/planner/reviews/calendar?from=<그리드 첫날>&to=<그리드 마지막날>
+2. FE에서 날짜별 그룹핑 + 상태 분류(밀림/오늘/예정/완료, today 기준)
+3. 월간 그리드 렌더링 (각 칸에 상태별 색 점/막대)
+4. 날짜 클릭 → 하단/우측 패널에 그날 복습 목록 (상태별 그룹)
+5. [오늘 복습 하러가기] → /planner/reviews/today
+6. 이전/다음 달 → 새 범위로 1번 재호출
 ```
 
 ### 6.3 빈 상태

@@ -41,6 +41,7 @@ Base URL: `/api`
 | PATCH  | `/api/planner/flashcards/{id}` | 카드 수정 (front/back) |
 | DELETE | `/api/planner/flashcards/{id}` | 카드 삭제 (cascade) |
 | GET    | `/api/planner/reviews/today` | 오늘 + 밀린 복습 조회 |
+| GET    | `/api/planner/reviews/calendar` | 기간(월) 복습 일정 조회 (캘린더) |
 | POST   | `/api/planner/reviews/{id}/complete` | 복습 평가 → 다음 복습 자동 생성 |
 
 ---
@@ -492,6 +493,64 @@ POST /api/planner/reviews/{id}/complete
 ```
 
 `scheduledDate = today + intervalDays` (놓친 복습 정책 [Architecture §4.4](Study-Planner-Architecture#44-놓친-복습) 참조).
+
+### 7.3 복습 캘린더 조회
+
+```
+GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
+```
+
+월간 캘린더 그리드에 표시할 복습 일정을 기간으로 조회. 그리드는 앞뒤 달 일부를 포함하므로 `from`~`to`는 보통 5~6주 범위.
+
+**Query**:
+- `from`, `to`: 조회 범위 (날짜, inclusive). 둘 다 필수
+- 조건: `member_id = me AND scheduled_date BETWEEN from AND to` (status 무관 — PENDING + COMPLETED 모두)
+
+**Response 200**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "today": "2026-05-16",
+    "items": [
+      {
+        "id": 95,
+        "scheduledDate": "2026-05-16",
+        "status": "PENDING",
+        "sequence": 2,
+        "flashcard": {
+          "id": 11,
+          "front": "정적 팩토리 메서드의 장점 4가지는?",
+          "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
+        }
+      },
+      {
+        "id": 80,
+        "scheduledDate": "2026-05-14",
+        "status": "COMPLETED",
+        "rating": "GOOD",
+        "sequence": 1,
+        "flashcard": {
+          "id": 9,
+          "front": "...",
+          "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
+        }
+      }
+    ]
+  }
+}
+```
+
+**클라이언트 처리** (상태 분류는 FE에서 `scheduledDate`와 `today` 비교로 계산):
+- `status = COMPLETED` → **완료** (회색/체크)
+- `status = PENDING`:
+  - `scheduledDate < today` → **밀림** (빨강)
+  - `scheduledDate = today` → **오늘** (primary)
+  - `scheduledDate > today` → **예정** (중립)
+
+- 모든 항목은 `scheduledDate` 칸에 배치 (완료 항목도 원래 예정일 칸에)
+- 날짜별 그룹핑/카운트는 FE에서 계산 (단일 사용자, 월 데이터 적음)
+- 정렬: scheduledDate ASC, id ASC
 
 ---
 
