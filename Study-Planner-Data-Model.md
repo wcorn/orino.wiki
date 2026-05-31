@@ -95,8 +95,8 @@
 | member_id | BIGINT | FK → member, NOT NULL | 소유자 (비정규화) |
 | flashcard_id | BIGINT | FK → flashcard, NOT NULL, ON DELETE CASCADE | 학습 카드 |
 | sequence | INT | NOT NULL | 회차 (1, 2, 3, ...) |
-| scheduled_date | DATE | NOT NULL | 예정일 |
-| interval_days | INT | NOT NULL | 이번 회차의 간격 (일) |
+| scheduled_at | DATETIME(6) | NOT NULL | 예정 일시. due = `scheduled_at <= now` |
+| interval_days | INT | NOT NULL | 이번 회차의 간격 (일). 당일 재복습(AGAIN)도 SM-2 base 유지를 위해 1로 기록 |
 | ease_factor | DECIMAL(4,2) | NOT NULL, DEFAULT 2.50 | E-Factor (SM-2). 최소 1.30 |
 | status | VARCHAR(10) | NOT NULL, DEFAULT 'PENDING' | PENDING / COMPLETED |
 | rating | VARCHAR(10) | NULL | 평가 (AGAIN/HARD/GOOD/EASY). 완료 시 기록 |
@@ -105,8 +105,9 @@
 | created_at | DATETIME | NOT NULL | 생성일시 |
 | updated_at | DATETIME | NOT NULL | 수정일시 |
 
-- 인덱스: `(member_id, scheduled_date, status)` — 오늘 복습 조회 (`<= today AND PENDING`)
+- 인덱스: `(member_id, scheduled_at, status)` — 오늘 복습 조회 (`scheduled_at <= now AND PENDING`)
 - 인덱스: `(flashcard_id, sequence)` — 카드별 복습 이력
+- 캘린더/오늘 목록은 `DATE(scheduled_at)` 기준으로 날짜 그룹핑한다 (화면은 날짜 단위 유지)
 
 ## 3. 상태 전이
 
@@ -128,7 +129,7 @@ ACTIVE ──→ COMPLETED  (사용자가 수동으로 변경)
 
 ### 3.3 `flashcard`
 
-- 생성 시 첫 `review_schedule` 1건 자동 생성 (sequence=1, interval=1, ease=2.50, scheduled_date=today+1, status=PENDING)
+- 생성 시 첫 `review_schedule` 1건 자동 생성 (sequence=1, interval=1, ease=2.50, scheduled_at=(today+1) 04:00, status=PENDING)
 - 카드 자체에는 상태 없음 (PENDING/COMPLETED는 `review_schedule`에 있음)
 
 ### 3.4 `review_schedule.status`
@@ -139,7 +140,9 @@ PENDING ──→ COMPLETED  (사용자 평가 시)
 
 - COMPLETED 시 SM-2 계산으로 다음 회차 `review_schedule` 1건 생성
 
-## 4. SM-2 파라미터
+## 4. SM-2 파라미터 + datetime 하이브리드 스케줄링
+
+간격 계산은 SM-2(일 단위), due 시각 산정은 Anki식 하이브리드를 따른다.
 
 | 파라미터 | 값 | 설명 |
 |---------|----|----|
@@ -148,8 +151,20 @@ PENDING ──→ COMPLETED  (사용자 평가 시)
 | 1차 복습 interval | 1일 | sequence=1 |
 | 2차 복습 interval | 6일 | sequence=2, q ≥ 3 |
 | 이후 interval | round(prev_interval × ease) | sequence ≥ 3, q ≥ 3 |
-| AGAIN 시 interval | 1일 | q < 3 |
+| AGAIN 시 interval | 1일 | q < 3 (다음 성공의 base 유지용. 실제 due는 분 단위) |
 | AGAIN 시 ease 변화 | -0.20 | 최소 1.30으로 클램프 |
+| **롤오버 시각** | **04:00** | 다중일 복습 due 시각. `scheduled_at = (today+interval) 04:00` → 그 날 하루 종일 due |
+| **AGAIN 재복습** | **now + 10분** | 틀림 시 당일 분 단위 재복습 (Anki learning step) |
+
+### due 시각 산정 (`ReviewSchedule.computeScheduledAt`)
+
+```
+AGAIN              → scheduled_at = now + 10분        (분 단위, 당일 재복습)
+HARD/GOOD/EASY     → scheduled_at = (today + interval_days) 04:00   (일 단위, 롤오버)
+```
+
+- 복습한 시각과 무관하게 다중일 due는 항상 해당 날짜 04:00 (Anki의 "next day starts at" = 4AM과 동일). "오후 1시에 했으면 6일 후 오후 1시"가 아니라 6일 후 날짜의 04:00.
+- 시각 정밀도가 의미 있는 곳은 당일 짧은 재복습(AGAIN)뿐이라 거기에만 분 단위를 적용한다.
 
 ## 5. v2에서 도입하지 않은 항목
 

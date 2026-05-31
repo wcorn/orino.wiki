@@ -78,7 +78,7 @@ GET /api/planner/materials?status=ACTIVE
 ```
 
 - `flashcardCount`: 자료의 전체 카드 수
-- `dueReviewCount`: `scheduled_date <= today AND status = PENDING` 인 review 수
+- `dueReviewCount`: `scheduled_at <= now AND status = PENDING` 인 review 수
 
 ### 4.2 자료 생성
 
@@ -338,7 +338,7 @@ GET /api/planner/materials/{materialId}/flashcards
         "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
         "nextReview": {
           "id": 95,
-          "scheduledDate": "2026-05-23",
+          "scheduledAt": "2026-05-23T04:00:00",
           "intervalDays": 6,
           "easeFactor": 2.50,
           "sequence": 2
@@ -379,7 +379,7 @@ POST /api/planner/materials/{materialId}/flashcards
       "id": 90,
       "flashcardId": 11,
       "sequence": 1,
-      "scheduledDate": "2026-05-18",
+      "scheduledAt": "2026-05-18T04:00:00",
       "intervalDays": 1,
       "easeFactor": 2.50,
       "status": "PENDING"
@@ -424,7 +424,7 @@ DELETE /api/planner/flashcards/{id}
 GET /api/planner/reviews/today
 ```
 
-조건: `member_id = me AND scheduled_date <= today AND status = PENDING`. 정렬: scheduled_date ASC, id ASC.
+조건: `member_id = me AND scheduled_at <= now AND status = PENDING`. 정렬: scheduled_at ASC, id ASC.
 
 **Response 200**:
 ```json
@@ -435,7 +435,7 @@ GET /api/planner/reviews/today
     "reviews": [
       {
         "id": 95,
-        "scheduledDate": "2026-05-15",
+        "scheduledAt": "2026-05-15T04:00:00",
         "delayDays": 2,
         "sequence": 2,
         "intervalDays": 6,
@@ -458,7 +458,7 @@ GET /api/planner/reviews/today
 }
 ```
 
-- `delayDays`: today - scheduled_date (0이면 정확히 오늘)
+- `delayDays`: today - DATE(scheduled_at) (0이면 정확히 오늘)
 - `preview`: 각 평가 시 다음 복습까지의 일수. 클라이언트가 버튼 위에 미리보기 표시
 - 응답에는 `back`도 포함되어 클라이언트에서 답 공개 시 즉시 표시 (추가 API 호출 없음)
 
@@ -491,7 +491,7 @@ POST /api/planner/reviews/{id}/complete
       "id": 102,
       "flashcardId": 11,
       "sequence": 3,
-      "scheduledDate": "2026-05-23",
+      "scheduledAt": "2026-05-23T04:00:00",
       "intervalDays": 6,
       "easeFactor": 2.50,
       "status": "PENDING"
@@ -500,7 +500,7 @@ POST /api/planner/reviews/{id}/complete
 }
 ```
 
-`scheduledDate = today + intervalDays` (놓친 복습 정책 [Architecture §4.4](Study-Planner-Architecture#44-놓친-복습) 참조).
+다음 due 시각: AGAIN은 `now + 10분`(분 단위 당일 재복습), 그 외는 `(today + intervalDays) 04:00`(롤오버). 산정식은 [Data-Model §4](Study-Planner-Data-Model#4-sm-2-파라미터--datetime-하이브리드-스케줄링), 놓친 복습 정책은 [Architecture §4.4](Study-Planner-Architecture#44-놓친-복습) 참조.
 
 ### 7.3 복습 캘린더 조회
 
@@ -512,7 +512,7 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
 
 **Query**:
 - `from`, `to`: 조회 범위 (날짜, inclusive). 둘 다 필수
-- 조건: `member_id = me AND scheduled_date BETWEEN from AND to` (status 무관 — PENDING + COMPLETED 모두)
+- 조건: `member_id = me AND scheduled_at 가 [from 00:00, to 23:59:59] 구간` (status 무관 — PENDING + COMPLETED 모두)
 
 **Response 200**:
 ```json
@@ -523,7 +523,7 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
     "items": [
       {
         "id": 95,
-        "scheduledDate": "2026-05-16",
+        "scheduledAt": "2026-05-16T04:00:00",
         "status": "PENDING",
         "sequence": 2,
         "flashcard": {
@@ -534,7 +534,7 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
       },
       {
         "id": 80,
-        "scheduledDate": "2026-05-14",
+        "scheduledAt": "2026-05-14T04:00:00",
         "status": "COMPLETED",
         "rating": "GOOD",
         "sequence": 1,
@@ -549,16 +549,16 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
 }
 ```
 
-**클라이언트 처리** (상태 분류는 FE에서 `scheduledDate`와 `today` 비교로 계산):
+**클라이언트 처리** (상태 분류는 FE에서 `DATE(scheduledAt)`와 `today` 비교로 계산):
 - `status = COMPLETED` → **완료** (회색/체크)
 - `status = PENDING`:
-  - `scheduledDate < today` → **밀림** (빨강)
-  - `scheduledDate = today` → **오늘** (primary)
-  - `scheduledDate > today` → **예정** (중립)
+  - `DATE(scheduledAt) < today` → **밀림** (빨강)
+  - `DATE(scheduledAt) = today` → **오늘** (primary)
+  - `DATE(scheduledAt) > today` → **예정** (중립)
 
-- 모든 항목은 `scheduledDate` 칸에 배치 (완료 항목도 원래 예정일 칸에)
+- 모든 항목은 `DATE(scheduledAt)` 칸에 배치 (완료 항목도 원래 예정일 칸에)
 - 날짜별 그룹핑/카운트는 FE에서 계산 (단일 사용자, 월 데이터 적음)
-- 정렬: scheduledDate ASC, id ASC
+- 정렬: scheduledAt ASC, id ASC
 
 ---
 

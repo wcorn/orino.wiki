@@ -88,7 +88,7 @@ planner/
 자료 안에서 사용자가 직접 만든 복습 카드.
 
 - 앞면/뒷면 plain text (각 1000자)
-- 생성 시점에 첫 `review_schedule` 1건 자동 생성 (sequence=1, scheduled_date=today+1, ease=2.50)
+- 생성 시점에 첫 `review_schedule` 1건 자동 생성 (sequence=1, scheduled_at=today+1, ease=2.50)
 - 노트와 분리 — 노트 ↔ 카드 매핑은 사용자가 수동으로 (현재 v2 범위)
 
 ### 3.4 복습 일정 (review_schedule)
@@ -112,7 +112,7 @@ flashcard 1건 생성 (front, back)
 첫 review_schedule 자동 생성:
   - flashcard_id = card.id
   - sequence = 1
-  - scheduled_date = today + 1
+  - scheduled_at = (today+1) 04:00
   - interval_days = 1
   - ease_factor = 2.50
   - status = PENDING
@@ -156,7 +156,7 @@ POST /api/planner/reviews/{id}/complete   body: { rating }
   - status = COMPLETED
   - rating = AGAIN | HARD | GOOD | EASY
   - completed_at = now()
-  - elapsed_days = today - scheduled_date  (FSRS 트레이닝용)
+  - elapsed_days = today - DATE(scheduled_at)  (FSRS 트레이닝용)
      │
      ▼
 SM-2로 다음 interval, ease 계산
@@ -165,17 +165,20 @@ SM-2로 다음 interval, ease 계산
 새 review_schedule 생성:
   - flashcard_id = 기존과 동일
   - sequence = prev_sequence + 1
-  - scheduled_date = today + next_interval   (※ scheduled_date + interval 아님)
+  - scheduled_at = computeScheduledAt(rating, next_interval, now)
+        AGAIN          → now + 10분            (분 단위 당일 재복습)
+        HARD/GOOD/EASY → (today + next_interval) 04:00   (일 단위, 롤오버)
   - interval_days = next_interval
   - ease_factor = new_ease
   - status = PENDING
 ```
 
-> 놓친 복습이 뒤늦게 완료되어도 다음 복습이 과거에 잡히지 않도록 **today 기준**으로 계산.
+> 놓친 복습이 뒤늦게 완료되어도 다음 복습이 과거에 잡히지 않도록 **today/now 기준**으로 계산.
+> 다중일 due는 복습 시각과 무관하게 해당 날짜 04:00(Anki "next day starts at" = 4AM과 동일).
 
-### 4.4 놓친 복습
+### 4.4 놓친 복습 / due 판정
 
-별도 OVERDUE 상태를 두지 않는다. **`scheduled_date <= today AND status = PENDING`** 을 동적으로 "오늘 할 복습"으로 표시.
+별도 OVERDUE 상태를 두지 않는다. **`scheduled_at <= now AND status = PENDING`** 을 동적으로 "오늘 할 복습"으로 표시.
 
 - 오늘 복습 화면 = 위 조건의 모든 review_schedule (지연 일수 라벨 표시)
 - 뒤늦게 완료해도 정상 흐름과 동일하게 처리
@@ -189,8 +192,8 @@ v2 데이터 모델은 향후 FSRS로 마이그레이션할 때 그대로 사용
 | `rating` (AGAIN/HARD/GOOD/EASY) | FSRS 4단계 평가와 동일 |
 | `interval_days` | 회차별 간격 기록 |
 | `ease_factor` | SM-2 시절 기록 (FSRS에서는 미사용이나 보존) |
-| `elapsed_days` | scheduled_date 대비 실제 경과일 (FSRS 트레이닝 입력) |
-| `scheduled_date`, `completed_at` | 회차별 timestamp |
+| `elapsed_days` | scheduled_at 대비 실제 경과일 (FSRS 트레이닝 입력) |
+| `scheduled_at`, `completed_at` | 회차별 timestamp |
 
 **마이그레이션 트리거**: 누적 리뷰 1,000건 이상.
 
@@ -367,7 +370,7 @@ Client                         Backend
 | childPage 복붙/이동 | 1차 미지원 (복제 차단, 부모변경 제외) | noteId 중복·본문↔트리 동기화 복잡. 차기 |
 | 노트 저장 방식 | PATCH content idempotent + 2초 debounce | 자동 저장. 충돌 가능성 낮음 (단일 유저) |
 | 첫 복습 생성 시점 | 카드 생성 시 자동 1건 | SM-2는 평가 결과로 다음 간격 결정 → 미리 여러 개 못 생성 |
-| OVERDUE 상태 | 별도 컬럼 없이 동적 판단 | `scheduled_date ≤ today AND status=PENDING` |
+| OVERDUE 상태 | 별도 컬럼 없이 동적 판단 | `scheduled_at <= now AND status=PENDING` |
 | 놓침 정책 | 단순 누적 표시 (지연 라벨) | 즉시보충/리셋/스킵 분기 제거. 완료 시 다음 복습은 today 기준 |
 | 배치 서비스 | 도입 안 함 | 평가 시점 동기 계산으로 충분 |
 | Redis 용도 | 인증 토큰만 | 단일 사용자, 캐싱 불필요 |

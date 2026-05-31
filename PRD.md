@@ -148,7 +148,7 @@ else:
     ease  = max(ease', 1.30)
 ```
 
-**놓친 복습**: 별도 OVERDUE 상태 없음. `scheduled_date ≤ today AND status = PENDING`을 동적으로 "오늘 복습"으로 표시. 뒤늦게 완료해도 다음 복습은 `today + new_interval`로 잡는다.
+**놓친 복습**: 별도 OVERDUE 상태 없음. `scheduled_at <= now AND status = PENDING`을 동적으로 "오늘 복습"으로 표시. 뒤늦게 완료해도 다음 복습은 `today + new_interval`로 잡는다.
 
 ### 6.6 기능 요구사항
 

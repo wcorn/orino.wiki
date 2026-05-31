@@ -329,11 +329,11 @@
 - 범례: 🔴밀림 / 🟣오늘 / ⚪예정 / ✅완료
 - 날짜 클릭 → 하단/우측 패널에 그날 복습 목록 (상태별 그룹). [오늘 복습 하러가기]로 `/planner/reviews/today` 이동
 
-**상태 분류** (각 항목의 `scheduledDate`와 오늘 비교):
+**상태 분류** (각 항목의 `scheduledAt`와 오늘 비교):
 - `COMPLETED` → ✅ 완료 (회색)
-- `PENDING` + `scheduledDate < today` → 🔴 밀림 (red-500)
-- `PENDING` + `scheduledDate = today` → 🟣 오늘 (primary)
-- `PENDING` + `scheduledDate > today` → ⚪ 예정 (muted)
+- `PENDING` + `DATE(scheduledAt) < today` → 🔴 밀림 (red-500)
+- `PENDING` + `DATE(scheduledAt) = today` → 🟣 오늘 (primary)
+- `PENDING` + `DATE(scheduledAt) > today` → ⚪ 예정 (muted)
 
 **데이터 로드**:
 - 월 이동 시 `GET /api/planner/reviews/calendar?from=<그리드 첫날>&to=<그리드 마지막날>`

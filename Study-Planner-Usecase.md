@@ -151,7 +151,7 @@
   │                                 │
   │  뒤늦게 평가 (예: GOOD)            │
   │────────────────────────────────▶│
-  │                                 │  다음 review의 scheduled_date =
+  │                                 │  다음 review의 scheduled_at =
   │                                 │   TODAY + new_interval
   │                                 │  (※ 예정일 + interval 아님)
   │                                 │
