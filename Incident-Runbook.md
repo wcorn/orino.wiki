@@ -155,15 +155,46 @@ hikaricp_connections_active / hikaricp_connections_max
 
 재발 방지를 위해 주요 장애를 기록한다. 사례가 쌓이면 §3 대응 절차를 보강한다.
 
-_(현재 기록 없음. 장애 발생 시 아래 포맷으로 추가)_
+> 포맷
+> ```
+> ### YYYY-MM-DD: 장애 제목
+> - 증상: 어떤 알림이 울렸고 사용자 체감 영향은 무엇이었는지
+> - 원인: 근본 원인
+> - 조치: 구체적 복구 절차
+> - 재발 방지: 알림 추가, 설정 변경 등
+> ```
 
-```
-### YYYY-MM-DD: 장애 제목
-- 증상: 어떤 알림이 울렸고 사용자 체감 영향은 무엇이었는지
-- 원인: 근본 원인
-- 조치: 구체적 복구 절차
-- 재발 방지: 알림 추가, 설정 변경 등
-```
+### 2026-06-01: FE 배포 후 `Failed to load module script` (MIME) 로 접속 불가
+
+- **증상**: 새 FE 배포 직후 일부 사용자 브라우저에서 화면이 안 뜨고 콘솔에
+  ```
+  Failed to load module script: Expected a JavaScript-or-Wasm module script
+  but the server responded with a MIME type of "text/html".
+  ```
+  - 브라우저 캐시 비우기·강력 새로고침·시크릿 모드로도 동일하게 재현됨 (= 브라우저 캐시 문제 아님)
+  - 운영자(다른 지역)에게는 멀쩡하고 특정 사용자에게만 발생 (POP별 차이)
+
+- **원인**: SPA fallback + Cloudflare 캐시의 조합
+  1. `fe/nginx.conf`이 `try_files $uri $uri/ /index.html` 하나라, 없는 `/assets/*.js` 해시 요청에 **404가 아니라 `index.html`(200, `text/html`)** 을 반환.
+  2. PR 다수를 짧게 연속 머지해 FE가 **여러 번 롤링 배포**되는 동안, 브라우저가 새 해시 asset을 요청했는데 아직 안 뜬 옛 파드에 닿아 잠깐씩 **404 → HTML 셸(200)** 을 받음.
+  3. **Cloudflare는 MIME이 아니라 파일 확장자(`.js`)로 캐시**하므로, 그 `text/html` 응답을 `.js` URL에 캐시. 사용자 POP 엣지 캐시에 HTML이 `index-*.js`로 박힘(`max-age=14400` = 4h).
+  4. index.html은 캐시 안 됨(DYNAMIC)이라 매번 최신 해시를 가리키지만, 그 해시 asset이 사용자 POP에선 오염된 HTML로 응답 → module MIME 에러.
+  - Origin은 정상(두 파드 모두 파일 보유, CF 우회 클러스터 내부 요청도 정상 JS). 즉 **엣지 캐시 오염**이지 origin/빌드 문제 아님.
+
+- **조치**:
+  1. **Cloudflare 캐시 퍼지** (Dashboard → Caching → Configuration → **Purge Everything**). 엣지 캐시를 비우는 게 유일한 즉시 복구. 브라우저 캐시 클리어·재배포(같은 해시면 같은 URL이라 무효)로는 안 됨.
+  2. 진단 명령
+     ```bash
+     # 없는 asset이 404가 아닌 text/html을 반환하는지 (SPA fallback 버그 확인)
+     curl -sI https://orino.dev/assets/index-DOESNOTEXIST.js   # 200 text/html 이면 버그
+     # origin(클러스터 내부, CF 우회)이 정상 JS를 주는지
+     kubectl run cfbypass --rm -i --restart=Never --image=curlimages/curl -n orino -- \
+       -sI http://fe.orino.svc.cluster.local/assets/<현재해시>.js   # application/javascript 기대
+     ```
+
+- **재발 방지**: `fe/nginx.conf`에서 (PR #424)
+  - `/assets/`는 `try_files $uri =404` 로 **없는 파일은 404** (HTML 셸 폴백 차단 → CF가 HTML을 `.js`로 캐시하는 일 원천 차단), 해시 파일명이므로 `Cache-Control: public, max-age=31536000, immutable`.
+  - `index.html`은 `Cache-Control: no-cache, no-store, must-revalidate` 로 캐시 금지(배포마다 최신 해시 참조).
 
 ## 6. 에스컬레이션
 
