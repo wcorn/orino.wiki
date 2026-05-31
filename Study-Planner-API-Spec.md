@@ -1,7 +1,8 @@
-# API 설계: Study Planner (v2)
+# API 설계: Study Planner (v2.1)
 
-> **v2 범위**: 학습 자료 CRUD + 노트(1:1) + 플래시카드 CRUD + 복습 사이클.
+> **범위**: 학습 자료 CRUD + 노트(트리, Notion 스타일) + 플래시카드 CRUD + 복습 사이클.
 > 카테고리, 목표, 캘린더, 알림 등은 범위 외.
+> **v2.1 변경**: 노트 단건(1:1) → 트리 CRUD로 확장.
 
 Base URL: `/api`
 
@@ -26,12 +27,15 @@ Base URL: `/api`
 | Method | Path | 설명 |
 |--------|------|------|
 | GET    | `/api/planner/materials` | 학습 자료 목록 |
-| POST   | `/api/planner/materials` | 학습 자료 생성 (+ 빈 노트 자동 생성) |
+| POST   | `/api/planner/materials` | 학습 자료 생성 |
 | GET    | `/api/planner/materials/{id}` | 학습 자료 상세 (카드 수 + 오늘 복습 수) |
 | PATCH  | `/api/planner/materials/{id}` | 학습 자료 수정 |
 | DELETE | `/api/planner/materials/{id}` | 학습 자료 삭제 (cascade) |
-| GET    | `/api/planner/materials/{id}/note` | 노트 조회 |
-| PUT    | `/api/planner/materials/{id}/note` | 노트 저장 (idempotent) |
+| GET    | `/api/planner/materials/{id}/notes` | 노트 트리 조회 (제목+계층만) |
+| POST   | `/api/planner/materials/{id}/notes` | 노트 생성 (parent 지정) |
+| GET    | `/api/planner/notes/{noteId}` | 노트 단건 조회 (content 포함) |
+| PATCH  | `/api/planner/notes/{noteId}` | 노트 수정 (title / content / parent / sort_order) |
+| DELETE | `/api/planner/notes/{noteId}` | 노트 삭제 (서브트리 cascade) |
 | GET    | `/api/planner/materials/{id}/flashcards` | 카드 목록 |
 | POST   | `/api/planner/materials/{id}/flashcards` | 카드 생성 + 첫 복습 자동 생성 |
 | PATCH  | `/api/planner/flashcards/{id}` | 카드 수정 (front/back) |
@@ -85,29 +89,21 @@ POST /api/planner/materials
 }
 ```
 
-자료 생성과 동시에 빈 노트 1건이 자동 생성된다.
+자료는 **빈 노트 트리**로 시작한다 (노트 자동 생성 없음). 사용자가 이후 [+ 노트]로 추가.
 
 **Response 201**:
 ```json
 {
   "code": "SUCCESS",
   "data": {
-    "material": {
-      "id": 1,
-      "title": "이펙티브 자바",
-      "type": "BOOK",
-      "status": "ACTIVE",
-      "flashcardCount": 0,
-      "dueReviewCount": 0,
-      "createdAt": "2026-05-17T10:00:00",
-      "updatedAt": "2026-05-17T10:00:00"
-    },
-    "note": {
-      "id": 101,
-      "materialId": 1,
-      "content": { "type": "doc", "content": [] },
-      "updatedAt": "2026-05-17T10:00:00"
-    }
+    "id": 1,
+    "title": "이펙티브 자바",
+    "type": "BOOK",
+    "status": "ACTIVE",
+    "flashcardCount": 0,
+    "dueReviewCount": 0,
+    "createdAt": "2026-05-17T10:00:00",
+    "updatedAt": "2026-05-17T10:00:00"
   }
 }
 ```
@@ -139,7 +135,7 @@ GET /api/planner/materials/{id}
 }
 ```
 
-> 노트와 카드는 별도 API로 조회 (탭 전환 시 호출).
+> 노트 트리와 카드는 별도 API로 조회 (탭 전환 시 호출).
 
 ### 4.4 자료 수정
 
@@ -165,26 +161,70 @@ DELETE /api/planner/materials/{id}
 
 ---
 
-## 5. 노트
+## 5. 노트 (Notion 스타일 트리)
 
-### 5.1 노트 조회
+자료에 속한 노트는 트리 구조다. 트리 조회는 제목/계층만 (가벼움), content는 단건 조회 시 로드.
+
+### 5.1 노트 트리 조회
 
 ```
-GET /api/planner/materials/{materialId}/note
+GET /api/planner/materials/{materialId}/notes
 ```
+
+자료의 모든 노트를 **트리(중첩 배열)** 로 반환한다. `content`는 제외 (제목/메타만).
 
 **Response 200**:
 ```json
 {
   "code": "SUCCESS",
   "data": {
-    "id": 101,
+    "notes": [
+      {
+        "id": 101,
+        "title": "1장 객체 생성",
+        "parentId": null,
+        "sortOrder": 0,
+        "children": [
+          { "id": 102, "title": "정적 팩토리 메서드", "parentId": 101, "sortOrder": 0, "children": [] },
+          { "id": 103, "title": "싱글턴", "parentId": 101, "sortOrder": 1, "children": [] }
+        ]
+      },
+      {
+        "id": 110,
+        "title": "2장 객체 파괴",
+        "parentId": null,
+        "sortOrder": 1,
+        "children": []
+      }
+    ]
+  }
+}
+```
+
+> 서버는 flat 목록을 조회한 뒤 트리로 조립해 반환한다 (단일 사용자, 노트 수 적음). 또는 flat 배열을 반환하고 FE에서 조립해도 됨 — 구현 시 택1.
+
+### 5.2 노트 단건 조회 (content 포함)
+
+```
+GET /api/planner/notes/{noteId}
+```
+
+트리에서 노트를 클릭했을 때 호출. 해당 노트의 본문 content 로드.
+
+**Response 200**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "id": 102,
     "materialId": 1,
+    "parentId": 101,
+    "title": "정적 팩토리 메서드",
+    "sortOrder": 0,
     "content": {
       "type": "doc",
       "content": [
-        { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "1장 객체 생성" }] },
-        { "type": "paragraph", "content": [{ "type": "text", "text": "정적 팩토리 메서드 ..." }] }
+        { "type": "paragraph", "content": [{ "type": "text", "text": "이름을 가질 수 있다 ..." }] }
       ]
     },
     "updatedAt": "2026-05-17T12:30:00"
@@ -192,34 +232,79 @@ GET /api/planner/materials/{materialId}/note
 }
 ```
 
-자료에 노트가 없는 경우는 일반적으로 발생하지 않지만(자료 생성 시 자동 생성), 만약 없다면 `404 SP-ERR-001`.
+존재하지 않으면 `404 SP-ERR-001`.
 
-### 5.2 노트 저장 (idempotent)
+### 5.3 노트 생성
 
 ```
-PUT /api/planner/materials/{materialId}/note
+POST /api/planner/materials/{materialId}/notes
 {
-  "content": { "type": "doc", "content": [...] }
+  "parentId": 101,
+  "title": "싱글턴"
 }
 ```
 
-FE에서 2초 debounce 후 자동 호출. 항상 최신 content로 덮어쓴다.
+- `parentId`: null이면 루트 노트, 값이 있으면 해당 노트의 자식
+- `title`: 선택. 미전송 시 `"제목 없음"`
+- `content`: 빈 doc으로 초기화
+- `sortOrder`: 같은 부모 내 max + 1로 서버가 자동 부여
+
+**Response 201**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "id": 103,
+    "materialId": 1,
+    "parentId": 101,
+    "title": "싱글턴",
+    "sortOrder": 1,
+    "content": { "type": "doc", "content": [] },
+    "updatedAt": "2026-05-17T12:35:00"
+  }
+}
+```
+
+### 5.4 노트 수정 (title / content / 이동 / 정렬)
+
+```
+PATCH /api/planner/notes/{noteId}
+{
+  "title": "싱글턴 패턴",
+  "content": { "type": "doc", "content": [...] },
+  "parentId": 110,
+  "sortOrder": 0
+}
+```
+
+전송한 필드만 부분 업데이트. 용도별로 나눠 호출 가능:
+- **자동 저장** (본문 입력): `{ "content": ... }` — FE 2초 debounce
+- **제목 변경**: `{ "title": ... }`
+- **이동** (드래그 앤 드롭): `{ "parentId": ..., "sortOrder": ... }`
+
+**제약**:
+- `content`: Tiptap doc JSON, 직렬화 크기 1MB 이하. 초과 시 `400 SP-ERR-002`
+- `title`: 1~200자
+- `parentId`: **자기 자신 또는 자손으로 이동 불가** (사이클 방지). 위반 시 `400 SP-ERR-002`
+- 다른 자료의 노트를 부모로 지정 불가 (`400 SP-ERR-002`)
 
 **Response 200**:
 ```json
 {
   "code": "SUCCESS",
-  "data": {
-    "id": 101,
-    "materialId": 1,
-    "updatedAt": "2026-05-17T12:31:02"
-  }
+  "data": { "id": 103, "title": "싱글턴 패턴", "parentId": 110, "sortOrder": 0, "updatedAt": "2026-05-17T12:40:00" }
 }
 ```
 
-**제약**:
-- `content`: 필수, Tiptap doc 형식 JSON
-- 직렬화된 크기 1MB 이하 (서버 측 제한). 초과 시 `400 SP-ERR-002`
+### 5.5 노트 삭제 (서브트리)
+
+```
+DELETE /api/planner/notes/{noteId}
+```
+
+해당 노트와 **모든 자손 노트**를 cascade 삭제. 클라이언트는 삭제 전 "하위 노트 N개도 함께 삭제됩니다" 확인.
+
+**Response 204**: No Content
 
 ---
 
@@ -416,12 +501,15 @@ POST /api/planner/reviews/{id}/complete
 |------|------|
 | 자료 `title` | 1~200자, 비어있지 않음 |
 | 자료 `type` | BOOK / LECTURE / WORKBOOK / MOOC |
+| 노트 `title` | 1~200자. 미전송 시 "제목 없음" |
 | 노트 `content` | Tiptap doc JSON, 직렬화 크기 1MB 이하 |
+| 노트 `parentId` | 자기 자신/자손으로 이동 불가 (사이클 방지). 같은 자료 내 노트만 |
+| 노트 삭제 | 서브트리 cascade (자손 전부 삭제) |
 | 카드 `front` / `back` | 각 1~1000자, 비어있지 않음. 줄바꿈 허용 |
 | `rating` | 4값 중 하나만 |
 | 자료/카드 삭제 | 소프트 삭제 안 함. 물리 삭제 + cascade |
 | 동시성 | 복습 평가는 멱등성 보장: 이미 COMPLETED 면 `409 SP-ERR-003` |
-| 노트 저장 | PUT idempotent. 마지막 호출이 이김 (단일 사용자, 충돌 가능성 낮음) |
+| 노트 저장 | PATCH content idempotent. 마지막 호출이 이김 (단일 사용자, 충돌 가능성 낮음) |
 
 ## 9. v2에 없는 API (차기 이후)
 
@@ -430,6 +518,8 @@ POST /api/planner/reviews/{id}/complete
 - 카드 일괄 입력 (CSV, Anki `.apkg`)
 - 카드 멀티미디어 업로드
 - 노트 검색 / 풀텍스트 인덱싱
+- 노트 즐겨찾기/아이콘/커버 (Notion 메타)
+- 노트 ↔ 카드 인라인 연결
 - 고정 일정, 루틴, 할 일 CRUD
 - 자료 일시정지/재개 (`pause`/`resume`) — 현재는 status 직접 수정으로 대체
 - 자료별 복습 주기 오버라이드, 시간 할당, 일별 오버라이드

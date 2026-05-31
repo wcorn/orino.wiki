@@ -46,7 +46,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [API 설계](Auth-API-Spec)
 - [화면 설계](Auth-UI-Design)
 
-## 모듈 2: Study Planner v2 (노트 + 플래시카드)
+## 모듈 2: Study Planner v2.1 (노트 트리 + 플래시카드)
 
 - [유스케이스](Study-Planner-Usecase)
 - [시스템 아키텍처](Study-Planner-Architecture)

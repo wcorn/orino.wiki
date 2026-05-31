@@ -1,7 +1,8 @@
-# 데이터 모델링: Study Planner (v2)
+# 데이터 모델링: Study Planner (v2.1)
 
-> **v2 범위**: 4개 테이블 (`study_material`, `note`, `flashcard`, `review_schedule`).
+> **범위**: 4개 테이블 (`study_material`, `note`, `flashcard`, `review_schedule`).
 > 카테고리, 목표, 단원(study_unit) 등은 범위 외.
+> **v2.1 변경**: 노트를 Notion 스타일 트리(nested)로 확장.
 
 ## 1. ERD
 
@@ -10,10 +11,13 @@
 │ member │──1:N──▶│  study_material │──1:N──▶│  flashcard   │──1:N──▶│ review_schedule  │
 └────────┘        └─────────────────┘        └──────────────┘        └──────────────────┘
                           │
-                          └──1:1──▶┌────────┐
-                                   │  note  │
-                                   └────────┘
+                          └──1:N──▶┌────────┐
+                                   │  note  │──┐
+                                   └────────┘  │ self-ref (parent_id)
+                                       ▲────────┘ 무제한 중첩
 ```
+
+`note`는 자료에 1:N으로 속하며, 동시에 `parent_id`로 자기 자신을 참조하는 트리 구조다 (Notion 스타일). 루트 노트(`parent_id = NULL`)는 자료 직속이고, 그 아래로 무제한 중첩된다.
 
 모든 테이블에 `member_id` FK가 포함된다 (멀티유저 확장 대비). `note`, `flashcard`, `review_schedule`은 부모를 통해 멤버를 추적하지만, 조회 성능을 위해 비정규화된 `member_id` 컬럼도 유지한다.
 
@@ -39,20 +43,28 @@
 
 ### 2.2 `note`
 
-자료별 학습 노트. Tiptap 블록 에디터의 JSON content를 저장.
+자료에 속한 학습 노트. **Notion 스타일 트리(nested)** 구조. 자료당 노트 N개, 노트는 다시 하위 노트를 무제한 가질 수 있다. Tiptap 블록 에디터의 JSON content를 저장.
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|---------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 기본키 |
 | member_id | BIGINT | FK → member, NOT NULL | 소유자 (비정규화) |
-| material_id | BIGINT | FK → study_material, NOT NULL, ON DELETE CASCADE, UNIQUE | 소속 자료 (1:1) |
+| material_id | BIGINT | FK → study_material, NOT NULL, ON DELETE CASCADE | 소속 자료 |
+| parent_id | BIGINT | FK → note(self), NULL, ON DELETE CASCADE | 부모 노트. NULL이면 자료 직속(루트 레벨) |
+| title | VARCHAR(200) | NOT NULL, DEFAULT '제목 없음' | 트리에 표시할 노트 제목 |
 | content | JSON | NOT NULL | Tiptap JSON content. 기본값 빈 doc `{"type":"doc","content":[]}` |
+| sort_order | INT | NOT NULL, DEFAULT 0 | 같은 부모 안에서의 표시 순서 |
 | created_at | DATETIME | NOT NULL | 생성일시 |
 | updated_at | DATETIME | NOT NULL | 마지막 자동 저장 시각 |
 
-- 제약: `material_id` UNIQUE — 1자료당 노트 1개 보장
-- 인덱스: PK / UNIQUE만으로 충분 (조회 항상 material_id 기준)
+- **트리 구조**: `parent_id` self-reference. NULL = 루트 노트(자료 직속), 값이 있으면 해당 노트의 자식. 깊이 무제한
+- 인덱스: `(material_id, parent_id, sort_order)` — 트리 조회 (부모별 자식 정렬)
+- `ON DELETE CASCADE` (parent_id): 부모 노트 삭제 시 자손 노트 전부 삭제 (서브트리 삭제)
+- `ON DELETE CASCADE` (material_id): 자료 삭제 시 전체 노트 삭제
 - 저장 형식: MySQL `JSON` 타입 사용 → Spring `JsonNode` / `String`으로 다루기 용이
+- `title`은 트리 사이드바 표시용. 빈 노트는 "제목 없음"으로 표시
+
+> **v2 → v2.1 변경**: 기존 `material_id UNIQUE`(1자료=1노트)를 제거하고 `parent_id`/`title`/`sort_order`를 추가하여 트리화. 자료 생성 시 자동 노트 생성은 더 이상 하지 않는다 (빈 트리로 시작).
 
 ### 2.3 `flashcard`
 
@@ -104,12 +116,20 @@ ACTIVE ──→ COMPLETED  (사용자가 수동으로 변경)
 
 > v2에서도 자동 전이는 두지 않는다. 사용자가 명시적으로 완료/보관 버튼을 누를 때만.
 
-### 3.2 `flashcard`
+### 3.2 `note` (트리 연산)
+
+- **생성**: `parent_id`(없으면 루트), `title`, 빈 `content`. `sort_order`는 같은 부모 내 max+1
+- **이동**: `parent_id` 변경 (다른 노트의 자식으로). 자기 자신/자손을 부모로 지정 불가 (사이클 방지 — 서버 검증)
+- **정렬**: 같은 부모 안에서 `sort_order` 재배치
+- **삭제**: 서브트리 cascade (자손 노트 전부 삭제). 삭제 전 클라이언트에서 "하위 노트 N개도 함께 삭제" 확인
+- 자료 생성 시 노트 자동 생성 안 함 → 빈 트리로 시작
+
+### 3.3 `flashcard`
 
 - 생성 시 첫 `review_schedule` 1건 자동 생성 (sequence=1, interval=1, ease=2.50, scheduled_date=today+1, status=PENDING)
 - 카드 자체에는 상태 없음 (PENDING/COMPLETED는 `review_schedule`에 있음)
 
-### 3.3 `review_schedule.status`
+### 3.4 `review_schedule.status`
 
 ```
 PENDING ──→ COMPLETED  (사용자 평가 시)
@@ -139,7 +159,8 @@ PENDING ──→ COMPLETED  (사용자 평가 시)
 - 카드 태그, 덱, sort_order
 - 카드 멀티미디어 (이미지/오디오)
 - 카드 클로즈(빈칸) 타입
-- 노트 ↔ 카드 인라인 연결 (Tiptap 커스텀 노드)
+- 노트 ↔ 카드 인라인 연결 (Tiptap 커스텀 노드) — 노트와 카드는 여전히 분리
+- 노트 즐겨찾기/아이콘/커버 (Notion 메타) — 트리 + 제목만
 - 고정 일정 (`fixed_schedule`)
 - 루틴 (`routine`, `routine_check`, `routine_exception`)
 - 할 일 (`todo`)
@@ -155,13 +176,25 @@ PENDING ──→ COMPLETED  (사용자 평가 시)
 
 [DB 마이그레이션](DB-Migration) 가이드에 따라 Liquibase changeset으로 관리한다.
 
-v1 → v2 진입 시점:
+### 6.1 v1 → v2 (완료됨)
 
-1. v1 changeset의 `study_unit`, `review_schedule`(v1, `study_unit_id` 기반) drop
-2. `study_material`에서 v1에 추가된 `description` 컬럼 drop (롤백 이슈에서 함께)
-3. v2 신규 changeset으로 `note`, `flashcard`, `review_schedule`(v2, `flashcard_id` 기반) 생성
-4. `001-create-member`(인증 모듈)는 그대로 유지
+1. v1 changeset의 `study_unit`, `review_schedule`(v1) drop
+2. `study_material`에서 v1 `description` 컬럼 drop
+3. v2 신규 changeset으로 `note`(1:1), `flashcard`, `review_schedule`(flashcard_id 기반) 생성
+4. `001-create-member`(인증 모듈)는 유지
 
-v1 데이터는 사용 기간이 짧아 마이그레이션 없이 **drop & recreate**. 별도 백업 불필요.
+### 6.2 v2 → v2.1 노트 트리화 (신규)
+
+`note` 테이블을 트리 구조로 확장하는 ALTER 마이그레이션:
+
+1. `note`에서 `material_id` UNIQUE 제약 제거 (1자료=1노트 해제)
+2. 컬럼 추가:
+   - `parent_id BIGINT NULL` + FK self-ref(`ON DELETE CASCADE`)
+   - `title VARCHAR(200) NOT NULL DEFAULT '제목 없음'`
+   - `sort_order INT NOT NULL DEFAULT 0`
+3. 인덱스 추가: `(material_id, parent_id, sort_order)`
+4. 기존 노트(자료당 1개)는 `parent_id = NULL`(루트), `title = '제목 없음'`, `sort_order = 0`으로 자연 유지 — 데이터 손실 없음
+
+> 기존 데이터가 적고 구조가 단순해 ALTER로 무손실 전환 가능. drop 불필요.
 
 향후 카테고리·목표·태그 등은 신규 마이그레이션으로 점진 도입.
