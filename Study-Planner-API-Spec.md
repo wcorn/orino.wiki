@@ -1,8 +1,8 @@
-# API 설계: Study Planner (v2.1)
+# API 설계: Study Planner (v2.2)
 
-> **범위**: 학습 자료 CRUD + 노트(트리, Notion 스타일) + 플래시카드 CRUD + 복습 사이클.
-> 카테고리, 목표, 캘린더, 알림 등은 범위 외.
-> **v2.1 변경**: 노트 단건(1:1) → 트리 CRUD로 확장.
+> **범위**: 학습 자료 CRUD + 노트(Notion 인라인 하위 페이지) + 플래시카드 CRUD + 복습 사이클 + 복습 캘린더.
+> 카테고리, 목표, 알림 등은 범위 외.
+> **v2.1**: 노트 단건(1:1) → 트리 CRUD. **v2.2**: 인라인 하위 페이지 방식 — **API 엔드포인트는 v2.1 그대로**, 본문 content 안 childPage 노드로 트리 표현.
 
 Base URL: `/api`
 
@@ -162,9 +162,16 @@ DELETE /api/planner/materials/{id}
 
 ---
 
-## 5. 노트 (Notion 스타일 트리)
+## 5. 노트 (Notion 인라인 하위 페이지)
 
 자료에 속한 노트는 트리 구조다. 트리 조회는 제목/계층만 (가벼움), content는 단건 조회 시 로드.
+
+> **v2.2 인라인 하위 페이지**: 하위 노트는 본문에서 `/페이지`로 만든다. 즉 클라이언트가 `POST .../notes { parentId }`로 자식 노트를 만든 뒤, 받은 `noteId`를 부모 본문의 `childPage` Tiptap 노드 attrs에 넣어 `PATCH /notes/{parentId} { content }`로 저장한다. **BE API 엔드포인트는 v2.1과 동일** — 본문의 childPage 노드는 BE 입장에선 그냥 content JSON의 일부다. 본문에서 childPage 블록을 지우면 클라이언트가 `DELETE /notes/{childId}`를 호출한다.
+>
+> `childPage` 노드 형식 (content JSON 내부):
+> ```json
+> { "type": "childPage", "attrs": { "noteId": 103, "title": "싱글턴" } }
+> ```
 
 ### 5.1 노트 트리 조회
 
@@ -245,10 +252,11 @@ POST /api/planner/materials/{materialId}/notes
 }
 ```
 
-- `parentId`: null이면 루트 노트, 값이 있으면 해당 노트의 자식
+- `parentId`: null이면 루트 노트(사이드바 [+ 새 노트]), 값이 있으면 해당 노트의 자식(본문 `/페이지`)
 - `title`: 선택. 미전송 시 `"제목 없음"`
 - `content`: 빈 doc으로 초기화
 - `sortOrder`: 같은 부모 내 max + 1로 서버가 자동 부여
+- **인라인 흐름**: 본문 `/페이지`로 자식 생성 시, 클라이언트는 응답의 `id`(noteId)를 부모 본문의 `childPage` 노드 attrs에 넣고 부모를 `PATCH`로 저장한다
 
 **Response 201**:
 ```json
@@ -279,9 +287,9 @@ PATCH /api/planner/notes/{noteId}
 ```
 
 전송한 필드만 부분 업데이트. 용도별로 나눠 호출 가능:
-- **자동 저장** (본문 입력): `{ "content": ... }` — FE 2초 debounce
-- **제목 변경**: `{ "title": ... }`
-- **이동** (드래그 앤 드롭): `{ "parentId": ..., "sortOrder": ... }`
+- **자동 저장** (본문 입력): `{ "content": ... }` — FE 2초 debounce. content 안 childPage 노드 포함
+- **제목 변경**: `{ "title": ... }` → 사이드바 + 부모 본문 childPage 블록 라벨 갱신
+- **이동** (`parentId` 변경): API는 지원하나 **v2.2 FE 1차에서는 사용 안 함** (인라인 모델에서 본문 블록 이동과 엮여 복잡 → 차기)
 
 **제약**:
 - `content`: Tiptap doc JSON, 직렬화 크기 1MB 이하. 초과 시 `400 SP-ERR-002`

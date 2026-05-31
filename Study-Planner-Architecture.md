@@ -1,7 +1,7 @@
-# 시스템 아키텍처: Study Planner (v2.1)
+# 시스템 아키텍처: Study Planner (v2.2)
 
-> **범위**: 학습 자료 + Tiptap 노트(트리, Notion 스타일) + 플래시카드(1:N) + SM-2 카드별 복습 사이클. 자동 스케줄링, 캘린더, 배치 서비스는 범위 외.
-> **v2.1 변경**: 노트 단건(1:1) → Notion 스타일 트리로 확장.
+> **범위**: 학습 자료 + Tiptap 노트(Notion 인라인 하위 페이지) + 플래시카드(1:N) + SM-2 카드별 복습 사이클 + 복습 캘린더. 자동 스케줄링, 배치 서비스는 범위 외.
+> **변경 이력**: v2.1 노트 단건 → 트리. **v2.2 트리를 Notion 인라인 하위 페이지 방식으로 구현** (본문 `/페이지`로 하위 노트 생성, content 안 childPage 블록). BE(parent_id 트리 + note CRUD)는 v2.1 그대로, FE만 인라인 모델로.
 
 ## 1. 전체 구조
 
@@ -67,18 +67,21 @@ planner/
 - **노트와 1:N (트리)**: 자료 안에 노트를 Notion 스타일 트리로 자유롭게 추가. 자료 생성 시 노트는 0개 (빈 트리). 자료 삭제 시 전체 노트 cascade
 - **카드와 1:N**: 자료 안에 카드를 자유롭게 추가. 자료 삭제 시 카드도 cascade
 
-### 3.2 노트 (note) — Notion 스타일 트리
+### 3.2 노트 (note) — Notion 스타일 인라인 하위 페이지
 
-자료에서 학습한 내용을 자유 형식으로 정리. 노트는 다시 하위 노트를 무제한 가질 수 있다.
+자료에서 학습한 내용을 자유 형식으로 정리. **본문을 쓰다가 그 자리에서 하위 노트를 만들어 본문에 인라인으로 박는** Notion 방식. 노트는 무제한 중첩된다.
 
-- **트리 구조**: `parent_id` self-reference. 루트 노트(parent_id=NULL)는 자료 직속, 그 아래로 무제한 중첩
-- **제목 + 본문**: `title`(트리 사이드바 표시) + `content`(Tiptap JSON)
-- **정렬**: 같은 부모 안에서 `sort_order`
-- **트리 조회**: `GET /materials/{id}/notes` — 제목/계층만 (가벼움). 본문은 노트 클릭 시 `GET /notes/{noteId}`로 로드
-- **자동 저장**: 본문 입력 → FE 2초 debounce → `PATCH /notes/{noteId} { content }` (idempotent)
-- **이동/정렬**: 드래그 앤 드롭 → `PATCH /notes/{noteId} { parentId, sortOrder }`. 자기 자신/자손으로 이동 불가 (서버 사이클 검증)
-- **삭제**: 서브트리 cascade (자손 노트 전부 삭제)
-- 노트와 카드는 분리 — 인라인 카드 블록은 차기
+- **트리 구조**: `parent_id` self-reference가 트리 관계의 **진실(source of truth)**. 루트 노트(parent_id=NULL)는 자료 직속
+- **본문 내 인라인 하위 페이지**: 본문 `content`(Tiptap JSON) 안에 **`childPage` 커스텀 노드**가 박힌다. 이 노드는 자식 노트의 `noteId`를 참조한다
+- 즉 한 노트는 두 모습으로 존재: ① 부모 본문 안의 `childPage` 블록 ② 자기만의 `title` + `content` + 자식들
+- **제목 + 본문**: `title`(블록 라벨 + 사이드바 표시) + `content`(Tiptap JSON, childPage 노드 포함)
+- **생성 흐름**: 본문에서 `/페이지` → 자식 `note` 생성(`parentId` = 현재 노트) → 응답의 `noteId`를 `childPage` 블록 attrs에 기록 → 본문 계속 작성
+- **진입**: `childPage` 블록 클릭 → 자식 노트로 라우팅
+- **자동 저장**: 본문 입력 → FE 2초 debounce → `PATCH /notes/{noteId} { content }` (childPage 노드 포함한 JSON 그대로 저장)
+- **삭제**: 본문에서 `childPage` 블록 삭제 → 자식 노트 삭제(`DELETE /notes/{id}`, 서브트리 cascade). 확인 다이얼로그
+- **사이드바 트리**: `parent_id`로 구성한 네비게이션 뷰 (생성은 본문 `/페이지`로, 사이드바는 루트 노트 [+]만)
+- **1차 제외**: 트리 이동(부모 변경), childPage 블록 복붙(noteId 중복 방지 위해 복제 차단) — 차기
+- 노트와 카드는 분리 — 인라인 카드 블록은 별개 차기 작업
 
 ### 3.3 플래시카드 (flashcard)
 
@@ -204,36 +207,45 @@ features/
 └── calendar/    # 복습 캘린더 (월간 그리드 + 날짜 상세 패널)
 ```
 
-### 6.1 노트 트리 + Tiptap 통합
+### 6.1 노트 인라인 하위 페이지 + Tiptap 통합
 
-**트리 사이드바**
-- `GET /materials/{id}/notes`로 트리 로드
-- 중첩 렌더링: 펼침/접힘, 들여쓰기, 호버 시 [+ 하위 노트] / [⋯ 이름변경/삭제]
-- 드래그 앤 드롭으로 이동/정렬 → `PATCH /notes/{id} { parentId, sortOrder }`
-- 라이브러리: 트리 DnD는 `@dnd-kit` 또는 간단히 HTML5 DnD로 시작 (v2.1은 단순 구현 우선, DnD는 선택)
-- 노트 클릭 → `GET /notes/{noteId}`로 본문 로드 → 우측 에디터 표시
+**Tiptap `childPage` 커스텀 노드** (핵심)
+- atom(또는 leaf) 노드. attrs: `{ noteId, title }` (title은 표시용 캐시, 진실은 note 레코드)
+- NodeView로 렌더: 📄 아이콘 + 제목 라벨, 클릭 시 자식 노트로 라우팅
+- `/페이지` 슬래시 커맨드(또는 툴바 버튼)로 삽입:
+  1. `POST /materials/{id}/notes { parentId: 현재노트, title: "제목 없음" }` → `noteId` 수신
+  2. `editor.commands.insertChildPage({ noteId, title })` → 본문에 블록 삽입
+  3. 본문 변경 → 자동 저장(아래)으로 content에 영속
+- 블록 삭제 감지: 에디터에서 childPage 노드가 사라지면 해당 `noteId`로 `DELETE /notes/{noteId}` (확인 후). 트랜잭션 비교(이전 content의 childPage noteId 집합 − 현재 집합)로 삭제분 검출
+- **복붙 차단**: childPage 노드는 복제 시 같은 noteId 중복 → 1차는 paste/duplicate에서 제거하거나 무시 (차기에 "복제 시 새 노트 생성")
 
-**Tiptap 에디터** (우측 본문)
-- 패키지: `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-task-list`, `@tiptap/extension-task-item`, `@tiptap/extension-placeholder`
-- 시작 익스텐션: heading, paragraph, bullet/ordered list, blockquote, code, codeBlock, horizontalRule, task-list
-- 저장 형식: `editor.getJSON()` 결과(JSON Object)를 `PATCH /notes/{id} { content }` body로 전송
-- 노트 전환 시 에디터 content 교체 (`editor.commands.setContent`)
-- 자동 저장: `useDebouncedCallback` 으로 2초 debounce 후 PATCH
-- 제목: 에디터 상단 별도 입력 (title), blur 또는 debounce 시 `PATCH /notes/{id} { title }`
+**Tiptap 에디터 (본문)**
+- 패키지: `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-task-list`, `@tiptap/extension-task-item`, `@tiptap/extension-placeholder` + 자체 `ChildPage` 노드
+- 시작 익스텐션: heading, paragraph, bullet/ordered list, blockquote, code, codeBlock, horizontalRule, task-list, **childPage**
+- 저장 형식: `editor.getJSON()`(childPage 노드 포함)을 `PATCH /notes/{id} { content }`로 전송
+- 노트 전환 시 content 교체 (`editor.commands.setContent`)
+- 자동 저장: `useDebouncedCallback` 2초 debounce 후 PATCH
+- 제목: 에디터 상단 별도 입력(title). 변경 시 `PATCH /notes/{id} { title }` → ① 사이드바 라벨 ② 부모 본문의 childPage 블록 라벨 갱신
 - 저장 상태 표시: 우상단 `저장됨 · 12:34` / `저장 중...` / `저장 실패 (재시도)`
+
+**사이드바 트리** (네비게이션 뷰)
+- `GET /materials/{id}/notes`로 트리 로드 (`parent_id` 기준 구성)
+- 중첩 렌더링: 펼침/접힘, 들여쓰기. 노트 클릭 → 해당 노트로 진입
+- 생성은 본문 `/페이지`로. 사이드바는 **루트 노트 [+ 새 노트]** 만 제공
+- 본문에서 childPage 추가/삭제/제목변경 시 트리도 갱신 (note 트리 invalidate)
 
 ### 6.2 화면 렌더링 흐름
 
 **자료 상세 [노트 탭]**
 ```
-1. GET /api/planner/materials/{id}/notes → 트리(제목/계층)
-2. 좌측 트리 사이드바 렌더링. 비어있으면 [+ 노트] 버튼만
-3. 노트 클릭 → GET /notes/{noteId} → 우측 Tiptap 에디터에 content 로드
-4. 본문 입력 → 2초 debounce → PATCH /notes/{noteId} { content }
-5. 제목 입력 → PATCH /notes/{noteId} { title } → 트리 라벨 갱신
-6. [+ 하위 노트] → POST /materials/{id}/notes { parentId }
-7. 드래그 이동 → PATCH /notes/{noteId} { parentId, sortOrder }
-8. 노트 삭제 → 확인(하위 N개 포함) → DELETE /notes/{noteId}
+1. GET /api/planner/materials/{id}/notes → 사이드바 트리 (parent_id 기준)
+2. 활성 노트 GET /notes/{noteId} → 본문 Tiptap 로드 (childPage 노드 포함)
+3. 본문 입력 → 2초 debounce → PATCH /notes/{noteId} { content }
+4. 본문에서 /페이지 → POST /materials/{id}/notes { parentId } → childPage 블록 삽입
+5. childPage 블록 클릭 → 자식 노트로 진입 (2번부터 반복)
+6. childPage 블록 삭제 → 확인 → DELETE /notes/{childId} (서브트리)
+7. 제목 입력 → PATCH /notes/{noteId} { title } → 트리 + 부모 블록 라벨 갱신
+8. 사이드바 [+ 새 노트] → POST /materials/{id}/notes { parentId: null }
 ```
 
 **자료 상세 [카드 탭]**
@@ -346,9 +358,13 @@ Client                         Backend
 | 노트 에디터 | Tiptap (블록 에디터) | React 친화 OSS. JSON 저장, 확장 용이 |
 | 노트 저장 형식 | JSON (Tiptap content) | 구조화된 블록. 향후 검색/변환 용이 |
 | 노트 ↔ 자료 | **1:N 트리 (parent_id self-ref)** | Notion 스타일 중첩. 자료당 노트 여러 개 + 무제한 중첩 |
+| 노트 하위 생성 방식 | **본문 `/페이지` 인라인 (Notion 방식)** | 글 쓰다가 그 자리에서 하위 노트 생성 + 본문에 childPage 블록. 사이드바 버튼 X |
+| childPage 블록 | Tiptap 커스텀 노드 (attrs: noteId, title) | 본문 안에 자식 노트 참조. 클릭 시 진입 |
+| 본문 ↔ 노트 동기화 | 블록 삽입=note 생성, 블록 삭제=note 삭제 | content 변경분 비교(childPage noteId diff)로 검출 |
+| 트리 진실(source) | `parent_id` (DB). 본문 블록은 인라인 진입점 | 사이드바 트리는 parent_id로 구성 |
 | 노트 트리 깊이 | 무제한 | parent_id self-reference. 단일 사용자라 깊이 폭주 우려 낮음 |
-| 자료 생성 시 노트 | 자동 생성 안 함 (빈 트리) | 트리 모델에선 빈 상태에서 사용자가 [+ 노트]로 시작 |
-| 노트 사이클 방지 | 서버에서 자기 자신/자손 부모 지정 거부 | 트리 무결성 |
+| 자료 생성 시 노트 | 자동 생성 안 함 (빈 트리) | 빈 상태에서 사용자가 [+ 새 노트] 또는 본문 작성 시작 |
+| childPage 복붙/이동 | 1차 미지원 (복제 차단, 부모변경 제외) | noteId 중복·본문↔트리 동기화 복잡. 차기 |
 | 노트 저장 방식 | PATCH content idempotent + 2초 debounce | 자동 저장. 충돌 가능성 낮음 (단일 유저) |
 | 첫 복습 생성 시점 | 카드 생성 시 자동 1건 | SM-2는 평가 결과로 다음 간격 결정 → 미리 여러 개 못 생성 |
 | OVERDUE 상태 | 별도 컬럼 없이 동적 판단 | `scheduled_date ≤ today AND status=PENDING` |

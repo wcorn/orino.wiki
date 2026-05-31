@@ -1,8 +1,8 @@
-# 데이터 모델링: Study Planner (v2.1)
+# 데이터 모델링: Study Planner (v2.2)
 
 > **범위**: 4개 테이블 (`study_material`, `note`, `flashcard`, `review_schedule`).
 > 카테고리, 목표, 단원(study_unit) 등은 범위 외.
-> **v2.1 변경**: 노트를 Notion 스타일 트리(nested)로 확장.
+> **v2.1**: 노트를 Notion 스타일 트리(nested)로 확장. **v2.2**: 트리를 인라인 하위 페이지 방식으로 구현 (테이블 스키마 변경 없음, content 안 childPage 노드 추가).
 
 ## 1. ERD
 
@@ -44,6 +44,8 @@
 ### 2.2 `note`
 
 자료에 속한 학습 노트. **Notion 스타일 트리(nested)** 구조. 자료당 노트 N개, 노트는 다시 하위 노트를 무제한 가질 수 있다. Tiptap 블록 에디터의 JSON content를 저장.
+
+> **v2.2 인라인 하위 페이지**: 하위 노트는 본문에서 `/페이지`로 만든다. 부모 노트의 `content`(Tiptap JSON) 안에 자식의 `noteId`를 참조하는 `childPage` 노드가 박힌다. 단, **트리 관계의 진실은 `parent_id` 컬럼**이고, 본문의 childPage 블록은 "본문 내 인라인 진입점"일 뿐이다. 테이블 스키마는 v2.1과 동일 (컬럼 변경 없음).
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|---------|------|
