@@ -38,6 +38,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 ### 공통
 
 - [코딩 컨벤션](Coding-Convention)
+- [Engineering Log (트러블슈팅·성능 개선)](Engineering-Log)
 
 ## 모듈 1: 인증
 
