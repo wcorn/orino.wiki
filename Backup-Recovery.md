@@ -91,78 +91,69 @@ s3://orino-mysql-backup/
 #### 4.3.1 key 동작 모델
 
 - `sealed-secrets` controller는 `kube-system` 네임스페이스에 RSA 키 쌍을 secret으로 보관한다.
-- secret은 라벨 `sealedsecrets.bitnami.com/sealed-secrets-key`로 식별된다.
-  - `active` — 현재 새 SealedSecret 암호화에 사용
-  - `compromised` — 폐기됨, 복호화에는 여전히 사용
-- **key rotation**: controller는 기본 30일마다 새 active key를 자동 생성한다. 이전 key는 archive 라벨로 유지되어 기존 SealedSecret 복호화에 계속 사용된다.
-- 백업 시 **모든 라벨된 secret을 함께 백업**해야 과거 SealedSecret 복호화도 보장된다.
+- secret은 라벨 `sealedsecrets.bitnami.com/sealed-secrets-key`로 식별된다. controller는 가장 최근 key로 새 SealedSecret을 암호화하고, 과거 key들은 그대로 보관하여 기존 SealedSecret 복호화에 계속 사용한다.
+- 백업 시 **라벨된 모든 secret을 함께 백업**해야 과거 SealedSecret 복호화도 보장된다.
+
+> **key rotation 비활성화 (#316)**: 기본값은 30일마다 새 key 자동 생성이지만, 본 클러스터는 `keyrenewperiod: "0"`(`infra/helm/sealed-secrets/values.yaml`)으로 **자동 회전을 끈다**. 이유는 회전이 켜져 있으면 새 key로 암호화된 SealedSecret을 이전 백업으로 복원할 수 없어 백업이 계속 stale해지기 때문이다 — 단일 운영자 클러스터에서는 key를 고정하고 **한 번만 백업**하는 편이 단순하고 "백업은 있는데 복호화 불능" 사고를 막는다. 비활성화 시점에 존재하던 key들(생성: 2026-03-26 / 04-25 / 05-25, 총 3개)은 그대로 유지되어 과거 SealedSecret 복호화도 보장된다.
 
 #### 4.3.2 백업 주기
 
-- **신규 key 생성 시**: 30일 간격 자동 rotation 또는 수동 rotation 직후
-- **분기 1회**: 정기 점검으로 최신 백업과 운영 클러스터 상태 동기 여부 확인
-
-key 생성을 놓치지 않기 위해 PrometheusRule alert로 신규 key 감지 (구현은 `infra/helm/kube-prometheus-stack/templates/prometheusrule.yaml` `SealedSecretsKeyRotated`).
+- key 회전을 껐으므로 **최초 1회 백업**이면 영구히 유효하다. 회전마다 재백업하거나 신규 key를 감지하는 모니터링은 **불필요**하다.
+- 단, 향후 `keyrenewperiod`를 다시 켜거나 수동으로 key를 회전/재생성하면 그 직후 재백업한다.
 
 #### 4.3.3 추출 절차
 
 `note1`(클러스터 노드)에서 실행한다.
 
 ```bash
-# 1. 라벨된 모든 master key를 한 파일로 추출
+# 라벨된 모든 master key를 한 파일로 추출 (tls.crt + tls.key 포함)
 ssh note1 "kubectl get secret -n kube-system \
   -l sealedsecrets.bitnami.com/sealed-secrets-key \
-  -o yaml" > sealed-secrets-master-key-$(date +%Y%m%d).yaml
+  -o yaml" > ~/orino-sealed-secrets-master-backup.yaml
+chmod 600 ~/orino-sealed-secrets-master-backup.yaml
 
-# 2. 추출 결과 검증 — items[]에 secret이 1개 이상 있어야 함
-grep -c '^- apiVersion' sealed-secrets-master-key-*.yaml
+# 검증 — Secret(=key) 개수, tls.key/tls.crt 개수가 일치해야 함
+grep -c 'kind: Secret' ~/orino-sealed-secrets-master-backup.yaml   # 현재 3
+grep -c 'tls.key:'     ~/orino-sealed-secrets-master-backup.yaml   # 현재 3
 ```
 
 추출 결과는 평문 RSA 개인키를 포함하므로 다음 규칙을 지킨다.
 
-- 로컬 디스크에 평문으로 두지 말 것 (작업 직후 삭제)
-- Slack·메일·Git·.secrets 등에 절대 붙여넣지 말 것
+- Slack·메일·Git·`.secrets`·Wiki 등에 절대 붙여넣지 말 것
 - 작업 중 화면 공유 시 전체 화면 노출 금지
+- 파일 권한은 `600`으로 제한
 
-#### 4.3.4 저장 — 1Password
+#### 4.3.4 저장 — 오프라인 보관
 
-1. 1Password vault `Orino Infra` 에 새 항목 생성
-   - 종류: `Secure Note`
-   - 이름: `sealed-secrets master key (YYYY-MM-DD)`
-2. 추출 파일 첨부 (`+ Add file`)
-3. 메모에 클러스터 식별자 + 추출 일자 + 추출자 기록
-4. 로컬 추출 파일 즉시 삭제
-   ```bash
-   shred -u sealed-secrets-master-key-*.yaml   # 가능 시
-   # 또는 rm -f
-   ```
+추출 파일은 **클러스터 외부**에 보관한다(Git/Wiki 절대 금지).
+
+- **현재 운용**: 운영자 로컬 머신에 1부 보관 (`~/orino-sealed-secrets-master-backup.yaml`, 권한 `600`).
+- ⚠️ **단일 사본 리스크**: 보관처가 운영자 머신 1곳뿐이면 그 머신이 손상될 때 백업도 함께 사라진다. 가용하면 외부 비밀 저장소(예: 1Password) 또는 다른 오프라인 매체에 1부를 추가 보관하는 것을 권장한다.
 
 #### 4.3.5 복원 절차 (재해 복구)
 
-새 클러스터 또는 controller 재설치 후 SealedSecret 복호화를 재개하려면 백업된 master key를 import한다.
+새 클러스터 또는 controller 재설치 후 SealedSecret 복호화를 재개하려면 백업한 master key를 import한다.
 
 ```bash
-# 1. 1Password에서 최신 master key 파일을 안전한 머신에 다운로드
+# 1. 백업 파일을 안전한 머신에 확보
 # 2. 새 클러스터에 sealed-secrets controller 먼저 설치 (ArgoCD root-app 동기화 시 자동)
-# 3. 자동 생성된 신규 key가 있다면 그대로 두고, 백업한 key를 import
-ssh note1 "kubectl apply -f sealed-secrets-master-key-YYYYMMDD.yaml"
+# 3. 백업한 key import (자동 생성된 신규 key가 있어도 그대로 두고 추가)
+kubectl apply -f orino-sealed-secrets-master-backup.yaml
 
-# 4. controller가 새 key를 인식하도록 재시작
-ssh note1 "kubectl rollout restart deploy -n kube-system sealed-secrets"
+# 4. controller가 import한 key를 인식하도록 재시작
+kubectl rollout restart deploy -n kube-system sealed-secrets
 
 # 5. 복호화 검증 — 임의 SealedSecret이 정상 unseal 되는지 확인
-ssh note1 "kubectl get sealedsecret -A"
-ssh note1 "kubectl get secret mysql-secret -n orino -o jsonpath='{.data.MYSQL_USER}' | base64 -d"
+kubectl get sealedsecret -A
+kubectl get secret mysql-secret -n orino -o jsonpath='{.data.MYSQL_USER}' | base64 -d
 # → 정상 평문 출력되면 OK
 ```
 
-복원 후 1Password 항목 메모에 "복원 완료 일자"를 추기한다.
-
 #### 4.3.6 복원 리허설
 
-- **분기 1회**, 임시 클러스터(kind / minikube)에서 다음을 수행:
+- 임시 클러스터(kind / minikube)에서 다음을 수행하여 백업이 실제로 복원 가능한지 검증한다:
   1. sealed-secrets controller 설치
-  2. 1Password 백업으로부터 master key import
+  2. 백업 파일로부터 master key import + controller 재시작
   3. 운영에서 가져온 임의 SealedSecret이 unseal 되는지 검증
 - 결과를 wiki §6 "검증 정책"에 기록
 
