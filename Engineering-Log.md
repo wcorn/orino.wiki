@@ -15,6 +15,10 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-005](ELOG-005-perf-codesplit-prefetch-query) | 2026-06 | ⚡ 성능 개선 | FE 로딩/체감 속도 + 자료 목록 쿼리 | 코드 스플리팅(1.15MB→분할) + 이미지 즉시 미리보기 + 라우트 prefetch + materials 쿼리 member_id 인덱스 |
+| [ELOG-004](ELOG-004-auth-401-on-expired-token) | 2026-06 | 🔧 트러블슈팅 | access 만료 후 403, 새로고침해야 복구 | 미인증을 401로 통일(`AuthenticationEntryPoint`)해 FE 런타임 자동 재발급 동작 |
+| [ELOG-003](ELOG-003-note-prose-typography-missing) | 2026-06 | 🔧 트러블슈팅 | 노트 heading이 일반 텍스트로 보임 | input rule은 정상, `@tailwindcss/typography` 미설치로 `.prose` 무력화가 진짜 원인 |
+| [ELOG-002](ELOG-002-note-table-page-overflow) | 2026-06 | 🔧 트러블슈팅 | 노트 표가 페이지 전체를 넓힘 | 표가 아니라 AppLayout `<main>`의 flex `min-width:auto`가 콘텐츠로 늘어남. `min-w-0`로 해결 |
 | [ELOG-001](ELOG-001-mysql-nodeport-istio-sniff) | 2026-05 | 🔧 트러블슈팅 | MySQL NodePort 외부 접속 hang | Istio envoy 프로토콜 sniff ↔ MySQL server-first 충돌. `appProtocol: tcp` 명시로 해결 |
 
 <!-- 새 항목은 위에 최신순으로 추가 -->
