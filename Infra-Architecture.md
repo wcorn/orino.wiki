@@ -80,6 +80,7 @@ spec:
 
 - 허용된 source repository와 destination namespace를 제한
 - 새 네임스페이스가 필요하면 project.yaml에 추가
+- **AppProject 자신도 GitOps로 관리** — root앱은 `applications/`만 감시해 `project.yaml`은 어느 앱에도 안 잡혀 수동 apply가 필요했다. `orino-project` 앱(`applications/orino-project-app.yaml`, source=`argocd/project/`)을 둬서 project 변경도 머지만으로 반영(PR #495). 실수 삭제 방지로 `prune: false`.
 
 ## 4. 노드 부트스트랩 (Ansible)
 

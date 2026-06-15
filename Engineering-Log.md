@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-011](ELOG-011-tailscale-operator-remote-kubectl) | 2026-06 | 🔧 트러블슈팅 | Tailscale operator 원격 kubectl 셋업 함정 | OAuth `auth_keys` 스코프 누락 403, HTTPS 인증서 미활성 `tls: internal error`, subnet route 미승인. 공개 노출 없이 맥에서 kubectl |
 | [ELOG-010](ELOG-010-sealed-secrets-repo-moved) | 2026-06 | 🔧 트러블슈팅 | sealed-secrets repo 이전으로 Infra CI 전면 실패 | helm repo가 bitnami-labs→bitnami.github.io 이전(구 URL 404). CI repo-add + Chart.yaml URL 교정 |
 | [ELOG-009](ELOG-009-cloudflare-lax-direct) | 2026-06 | ⚡ 성능 개선 | Cloudflare LAX 라우팅 지연 → 집 회선 직결 | 무료 CF anycast가 한국→LAX 라우팅. CF 제거 + Route53 wildcard + MetalLB + cert-manager 직결 → TTFB 872ms→12~26ms |
 | [ELOG-008](ELOG-008-s3-request-cost) | 2026-06 | 💰 비용 최적화 | AWS 비용이 S3 요청료로 샘 | 용량 아닌 요청(~88%)이 주범. Thanos GET 63%·Longhorn LIST 23%. 폴링 0 + Thanos caching bucket |
