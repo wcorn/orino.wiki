@@ -110,23 +110,35 @@ helm/{name}/
 
 ## 5. 네트워크 구조
 
+### 외부 트래픽 (집 회선 직결)
+
 ```
 외부 (인터넷)
+    ↓   Route53  (orino.dev + *.orino.dev wildcard A → 집 공인 IP)
+공유기 443 포워딩
     ↓
-Cloudflare Tunnel (cloudflared)
+MetalLB(L2) VIP 192.168.0.240
     ↓
-Istio Ingress Gateway
-    ↓
-Istio VirtualService
-    ├→ {domain}     → FE Service (port 80)
-    └→ api.{domain} → BE Service (port 8080)
+Istio Gateway (443 HTTPS, cert-manager wildcard TLS 종단)
+    ↓   Istio VirtualService (호스트 기반)
+    ├→ orino.dev           → FE (80)
+    ├→ api.orino.dev       → BE (8080)
+    ├→ img.orino.dev       → MinIO (9000)
+    └→ telemetry.orino.dev → Alloy (Faro)
     ↓
 Pod (Istio sidecar 자동 주입)
 ```
 
-- 외부 트래픽은 Cloudflare Tunnel을 통해 클러스터로 진입한다 (LoadBalancer 미사용)
-- Istio Gateway가 호스트 기반 라우팅을 수행한다
-- orino 네임스페이스에 `istio-injection: enabled` 라벨로 sidecar 자동 주입
+- **Cloudflare를 제거하고 집 회선 직결로 전환** — 무료 CF anycast의 LAX(미국) 라우팅 지연 해소. TTFB 872ms → 12~26ms ([ELOG-009](ELOG-009-cloudflare-lax-direct)).
+- 가비아 도메인의 **NS를 Route53로 위임**, **wildcard** A레코드/인증서 → 새 서브도메인은 VirtualService만 추가.
+- **MetalLB(L2)**가 LAN VIP 할당(공유기 443 포워딩 대상), **cert-manager + Let's Encrypt(Route53 DNS-01)**가 wildcard TLS 자동 발급/갱신.
+- 동적 공인 IP는 정적 A레코드 + 변경 시 수동 갱신(단일 사용자, DDNS 보류).
+- orino 네임스페이스에 `istio-injection: enabled` 라벨로 sidecar 자동 주입.
+
+### 원격 운영 접근 (Tailscale)
+
+- **Tailscale operator + API server proxy**로 맥에서 `kubectl`을 안전하게 — **공개 노출 없이**(데이터 P2P, 컨트롤 플레인만 Tailscale 클라우드). 신원 기반 RBAC.
+- **subnet router(Connector)**가 `192.168.0.0/24`를 tailnet에 광고 → CI 러너/원격 클라이언트가 노드 LAN에 접근(**노드 호스트 설치 0**). Ansible CI/CD가 이 경로를 사용.
 
 ## 6. CI/CD 파이프라인
 
@@ -134,6 +146,9 @@ Pod (Istio sidecar 자동 주입)
 PR → CI (빌드/테스트/린트) → 머지 → CD (이미지 빌드 → GHCR)
     → Image Updater (digest 감지 → Git 커밋) → ArgoCD (클러스터 동기화)
 ```
+
+- 앱(BE/FE): 이미지 빌드 → GHCR → Image Updater → ArgoCD.
+- **인프라(Terraform/Ansible)도 CI/CD 자동화** — PR=plan/lint, main 머지=apply. Terraform은 AWS **OIDC**(정적 키 없음), Ansible은 **Tailscale subnet router 경유**로 노드 적용.
 
 상세: [CI/CD 파이프라인](CICD-Pipeline)
 
@@ -199,7 +214,9 @@ services:
 | ArgoCD + GitOps | Flux, Jenkins CD | App of Apps 패턴으로 선언적 관리, UI 제공, 커뮤니티 성숙 |
 | Wrapper Chart | 직접 manifest 작성 | upstream 업데이트 추적 용이, values.yaml만 관리 |
 | Sealed Secrets | External Secrets, Vault | 외부 시크릿 서비스 불필요, Git만으로 완결 |
-| Cloudflare Tunnel | LoadBalancer, NodePort | 고정 IP 불필요, DDoS 방어, SSL 자동 관리 |
+| 집 회선 직결 (Route53 + MetalLB + cert-manager) | Cloudflare Tunnel | 무료 CF anycast의 LAX 라우팅 지연 제거(872ms→~20ms), 비용↓. DDoS 방어는 상실하나 개인 프로젝트라 허용 |
+| Tailscale operator (원격 kubectl) | API 공개 노출, 정적 kubeconfig | 공개 노출 없이(P2P) 신원 기반 접근. self-hosted(Headscale)는 단일노드 운영부담↑ |
+| Ansible (노드 IaC) | 수동 노드 설정 | 노드 OS(sysctl 등)를 코드로, idempotent, 새 노드 재현 |
 | Istio | Nginx Ingress, Traefik | 서비스 메시 (mTLS, 트래픽 관리), Gateway API 지원 |
 | Longhorn | local-path, NFS | 분산 복제로 노드 장애 대응, 스냅샷/백업 |
 | Image Updater + digest | tag 기반 업데이트 | 동일 태그의 이미지 변경 감지 가능, 이미지 무결성 보장 |

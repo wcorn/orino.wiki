@@ -15,6 +15,11 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-010](ELOG-010-sealed-secrets-repo-moved) | 2026-06 | 🔧 트러블슈팅 | sealed-secrets repo 이전으로 Infra CI 전면 실패 | helm repo가 bitnami-labs→bitnami.github.io 이전(구 URL 404). CI repo-add + Chart.yaml URL 교정 |
+| [ELOG-009](ELOG-009-cloudflare-lax-direct) | 2026-06 | ⚡ 성능 개선 | Cloudflare LAX 라우팅 지연 → 집 회선 직결 | 무료 CF anycast가 한국→LAX 라우팅. CF 제거 + Route53 wildcard + MetalLB + cert-manager 직결 → TTFB 872ms→12~26ms |
+| [ELOG-008](ELOG-008-s3-request-cost) | 2026-06 | 💰 비용 최적화 | AWS 비용이 S3 요청료로 샘 | 용량 아닌 요청(~88%)이 주범. Thanos GET 63%·Longhorn LIST 23%. 폴링 0 + Thanos caching bucket |
+| [ELOG-007](ELOG-007-node-inotify-exhaustion) | 2026-06 | 🔧 트러블슈팅 | 노드 inotify 고갈(백업·MetalLB 반복 실패) | `fs.inotify.max_user_instances=128` 고갈이 두 장애의 공통 뿌리. Ansible로 1024 상향 |
+| [ELOG-006](ELOG-006-mysql-backup-zero) | 2026-06 | 🔧 트러블슈팅 | MySQL 백업이 31일간 0건 | 시크릿 부재(CreateContainerConfigError)+OL9 런타임설치+PROCESS 권한 3겹. 2-컨테이너 진짜 mysqldump+aws-cli로 재설계 |
 | [ELOG-005](ELOG-005-perf-codesplit-prefetch-query) | 2026-06 | ⚡ 성능 개선 | FE 로딩/체감 속도 + 자료 목록 쿼리 | 코드 스플리팅(1.15MB→분할) + 이미지 즉시 미리보기 + 라우트 prefetch + materials 쿼리 member_id 인덱스 |
 | [ELOG-004](ELOG-004-auth-401-on-expired-token) | 2026-06 | 🔧 트러블슈팅 | access 만료 후 403, 새로고침해야 복구 | 미인증을 401로 통일(`AuthenticationEntryPoint`)해 FE 런타임 자동 재발급 동작 |
 | [ELOG-003](ELOG-003-note-prose-typography-missing) | 2026-06 | 🔧 트러블슈팅 | 노트 heading이 일반 텍스트로 보임 | input rule은 정상, `@tailwindcss/typography` 미설치로 `.prose` 무력화가 진짜 원인 |
