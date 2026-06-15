@@ -56,7 +56,18 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Study-Planner-UI-Design)
 - [결정 기록](Study-Planner-Open-Items)
 
-> v2 이후 장기 비전(목표·캘린더·자동 스케줄링·노트↔카드 통합 등)은 [PRD §6.A](PRD)에 보존.
+> v2 이후 장기 비전(목표·자동 스케줄링·노트↔카드 통합 등)은 [PRD §6.A](PRD)에 보존.
+
+## 모듈 4: Planner (Google Calendar 연동)
+
+일정(Google Calendar)·할 일(Google Tasks)·복습(orino)을 한 캘린더에서. 기획 완료 — 구현 대기.
+
+- [유스케이스](Planner-Usecase)
+- [시스템 아키텍처](Planner-Architecture)
+- [데이터 모델링](Planner-Data-Model)
+- [API 설계](Planner-API-Spec)
+- [화면 설계](Planner-UI-Design)
+- [결정 기록](Planner-Open-Items)
 
 ## 모듈 3: Tools (보류)
 
