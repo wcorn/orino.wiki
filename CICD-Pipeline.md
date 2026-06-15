@@ -53,6 +53,15 @@ PR이 main 브랜치로 열릴 때 변경된 경로에 따라 실행된다.
 - helm-lint와 kubeconform은 upstream dependency를 build한 후 실행
 - kubeconform은 자체 템플릿 Chart(be, fe, mysql, redis)만 대상으로 검증
 
+### Terraform / Ansible (IaC) CI
+
+`infra/terraform/**`·`infra/ansible/**` 변경 시 전용 워크플로우가 PR에서 미리보기/검증한다.
+
+| 워크플로우 | PR에서 | 인증/접근 |
+|----|------|------|
+| terraform | `terraform plan` (결과를 job summary로 출력) | AWS **OIDC**(정적 키 없음), role `github-actions-terraform` |
+| ansible | `ansible-lint` + `ansible-playbook --syntax-check` | — |
+
 ## 3. CD (Push to main)
 
 main 브랜치에 머지되면 변경된 경로에 따라 실행된다.
@@ -61,6 +70,16 @@ main 브랜치에 머지되면 변경된 경로에 따라 실행된다.
 |-----------|-----------|----------|
 | BE CD | `be/**` | Docker 이미지 빌드 → GHCR 푸시 |
 | FE CD | `fe/**` | Docker 이미지 빌드 → GHCR 푸시 |
+| terraform | `infra/terraform/**` | `terraform apply -auto-approve` (OIDC) |
+| ansible | `infra/ansible/**` | `ansible-playbook` (tailnet 경유 노드 적용, `ANSIBLE_APPLY_ENABLED` 게이트) |
+
+### IaC 자동 적용 (Terraform / Ansible)
+
+terraform/ansible은 수동 apply하지 않는다 — PR로 plan/lint 확인 후 main 머지 시 자동 반영.
+
+- **Terraform**: GitHub Actions가 OIDC로 AWS STS 단기 자격증명을 받아(`role-to-assume: github-actions-terraform`, trust는 `repo:wcorn/orino`로 제한) `terraform apply`. 정적 AWS 키 없음. state는 S3 backend.
+- **Ansible**: 러너는 GitHub-hosted라 NAT 뒤 노드(note1/note2)에 직접 못 닿음 → `tailscale/github-action`(OAuth `tag:ci`)으로 **tailnet에 ephemeral 조인** + 클러스터의 **Tailscale Connector(subnet router)**가 광고한 `192.168.0.0/24` 경유로 노드 SSH 후 `ansible-playbook`. 노드 호스트엔 아무것도 설치하지 않는다. CI SSH 키·become 비번은 GitHub Secret.
+  - subnet route는 tailnet에서 **승인**돼야 한다(autoApprovers ACL 또는 admin 콘솔 수동 approve).
 
 ### 이미지 빌드 및 푸시
 
