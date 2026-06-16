@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-016](ELOG-016-alertmanager-discord-never-delivered) | 2026-06 | 🚨 장애 대응 | 알림이 Discord로 한 번도 전달 안 됨 | operator가 discord `webhook_url_file` 거부→config 통째 null fallback. 37h tempo 다운도 무통보. AlertmanagerConfig CRD `apiURL`로 전환 |
 | [ELOG-015](ELOG-015-tempo-oom-crashloop) | 2026-06 | 🔧 트러블슈팅 | tempo-0 OOMKilled CrashLoop(434회) | resources가 top-level이라 무시→LimitRange 기본 512Mi 적용→OOM. `.Values.tempo.resources`로 이동+1.5Gi, retention 7일, 샘플링 100→10 |
 | [ELOG-014](ELOG-014-slo-dashboard-no-data) | 2026-06 | 🔧 트러블슈팅 | SLO 대시보드 전 패널 No data | istio 버킷 라벨이 `le="500.0"`인데 룰은 `le="500"` 조회(매칭 0). 가용성은 5xx 없을 때 zero-fill 누락. le 교정 + `or 0*total` |
 | [ELOG-013](ELOG-013-be-ci-parallel-jobs) | 2026-06 | ⚡ 성능 개선 | BE CI 병렬화로 PR 빌드 ~40% 단축 | test와 image-scan이 독립인데 한 잡에서 순차(377s). 두 잡 분리 병렬 → ~229s |
