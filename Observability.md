@@ -81,7 +81,11 @@ Grafana Explore
 **파일**: `infra/helm/alloy/values.yaml`
 
 - Kubernetes Pod discovery → relabel (`namespace`, `pod`, `container`, `app` 라벨)
-- JSON 파싱 → Loki 구조화 필드로 보존: `level`, `logger_name`, `requestId`, `userId`, `traceId`
+- JSON 파싱(`stage.json`) → 필드 추출: `level`, `logger`, `requestId`, `userId`, `traceId`
+- **승격 전략 (카디널리티 관리)**:
+  - `level` → **스트림 라벨**(`stage.labels`). 저카디널리티라 필터·대시보드 변수로 활용
+  - `logger` / `requestId` / `userId` / `traceId` → **structured metadata**(`stage.structured_metadata`). 라벨이 아니라 스트림 카디널리티를 늘리지 않으면서 Grafana 로그 패널에서 컬럼·클릭 필터로 바로 사용 → **`| json` 쿼리 파싱 불필요**
+  - 전제: Loki tsdb + schema v13, `limits_config.allow_structured_metadata: true`
 
 ### 3.4 S3 장기저장
 
@@ -315,15 +319,23 @@ SealedSecret 갱신은 `.secrets` 참조([CLAUDE.md](https://github.com/wcorn/or
 
 ## 9. Grafana 대시보드
 
-| 대시보드 | 용도 |
-|---------|------|
-| BE 로그 뷰어 | Loki 쿼리 + `requestId`/`userId` 필터 |
-| BE 서비스 메트릭 | RED (Rate/Error/Duration), JVM 메트릭 |
-| Istio 서비스 메시 | 서비스 간 호출량, 지연, 에러율 |
-| Thanos 글로벌 뷰 | 장기 트렌드 |
-| K8s 클러스터 | 노드·Pod 리소스 |
+대시보드는 두 경로로 프로비저닝된다(둘 다 GitOps):
 
-대시보드 JSON은 Grafana 내장 또는 `kube-prometheus-stack`의 자동 제공 세트 활용.
+1. **커스텀 대시보드** — `infra/helm/kube-prometheus-stack/grafana-dashboards/*.json` 을 `grafana_dashboard: "1"` 라벨 ConfigMap(`templates/dashboard-*.yaml`)으로 마운트 → Grafana sidecar가 자동 로드.
+2. **표준 대시보드** — `grafana.defaultDashboardsEnabled: true` (K8s/노드/파드/리소스 등 kube-prometheus-stack 기본 세트).
+
+| 대시보드 | UID | 소스 | 용도 |
+|---------|-----|------|------|
+| **Logs (App)** | `orino-logs` | `grafana-dashboards/logs-overview.json` | 레벨별 로그량·ERROR/WARN/INFO 카운트·로거별 에러 Top·메인 Logs 패널. 변수: `namespace`/`app`/`level`/`search`. traceId→Tempo 링크 |
+| **SLO Overview** | (slo) | `grafana-dashboards/slo-overview.json` | 가용성·지연 SLI, error budget |
+| K8s/노드/파드/리소스 | (내장) | `defaultDashboardsEnabled` | 클러스터·리소스 컨텍스트 |
+
+### 9.1 Logs (App) 대시보드 사용
+
+- **레벨 필터**: `level`은 라벨이라 변수로 즉시 필터(error/warn/info/...).
+- **식별자 필터**: `requestId`/`userId`/`logger`/`traceId`는 structured metadata로 부착되어 로그 패널에서 클릭 한 번으로 필터(쿼리에 `| json` 불필요).
+- **트레이스 연계**: 로그 라인의 traceId → derivedField로 Tempo 트레이스 이동(§6.1).
+- **자유 검색**: `search` 변수 → `|~ "(?i)$search"` 정규식.
 
 ## 10. 알림 (Alerting)
 
@@ -364,7 +376,26 @@ Prometheus Alertmanager + 커스텀 PrometheusRule로 알림 규칙을 선언적
 | | MysqlDown / RedisDown | critical | 1분 이상 Pod Not Ready |
 | **Storage** | PvcUsageHigh | warning | PVC > 80% 5분 |
 
-### 10.3 누락된 알림 영역 (§12.2 gap)
+### 10.3 로그 기반 알림 (Loki Ruler)
+
+메트릭으로 잡히지 않는 **로그 내용 기반** 에러를 Loki Ruler로 탐지한다.
+
+**파일**: `infra/helm/loki/values.yaml`(`loki.rulerConfig`), 룰 본문 `infra/helm/loki/files/orino-log-alerts.yaml` → `loki-alerting-rules` ConfigMap을 `/rules/fake`(테넌트 `fake`, auth 비활성)로 마운트.
+
+- 전송: `alertmanager_url` → `kube-prometheus-stack-alertmanager.monitoring:9093` → 기존 Discord 라우팅(§10.1) 재사용.
+- 룰 스토리지: `local`(ConfigMap 마운트), GitOps로 룰 버전 관리.
+
+| 알림 | Severity | 조건(LogQL) |
+|------|---------|-------------|
+| HighErrorLogRate | warning | `{namespace="orino",level="error"}` 5분간 10건 초과 |
+| JsonParseErrors | warning | `json parse`/`JsonParseException`/`JsonMappingException`/`MismatchedInputException` 10분 내 |
+| OutOfMemoryErrors | critical | `OutOfMemoryError` 10분 내 |
+| JdbcConnectionErrors | warning | `unable to acquire jdbc`/`connection is not available`/`HikariPool...timeout` 5분 내 |
+| UncaughtExceptionSpike | warning | `unexpected error`/`unhandled`/`NullPointerException` 10분간 5건 초과 |
+
+> 임계값은 단일 사용자 트래픽 기준 초기값 — 운영 보며 조정.
+
+### 10.4 누락된 알림 영역 (§12.2 gap)
 
 현재 **인프라 레벨(Pod/Node/PVC)** 알림은 완비. 다음은 미구성:
 
