@@ -319,16 +319,16 @@ SealedSecret 갱신은 `.secrets` 참조([CLAUDE.md](https://github.com/wcorn/or
 
 ## 9. Grafana 대시보드
 
-대시보드는 두 경로로 프로비저닝된다(둘 다 GitOps):
+대시보드는 **실제로 쓰는 커스텀 대시보드만** 프로비저닝한다(GitOps). `grafana.defaultDashboardsEnabled: false` — kube-prometheus-stack 기본 세트(~25종)는 안 보는 노이즈라 비활성화한다.
 
-1. **커스텀 대시보드** — `infra/helm/kube-prometheus-stack/grafana-dashboards/*.json` 을 `grafana_dashboard: "1"` 라벨 ConfigMap(`templates/dashboard-*.yaml`)으로 마운트 → Grafana sidecar가 자동 로드.
-2. **표준 대시보드** — `grafana.defaultDashboardsEnabled: true` (K8s/노드/파드/리소스 등 kube-prometheus-stack 기본 세트).
+- `infra/helm/kube-prometheus-stack/grafana-dashboards/*.json` 을 `grafana_dashboard: "1"` 라벨 ConfigMap(`templates/dashboard-*.yaml`)으로 마운트 → Grafana sidecar가 자동 로드.
 
 | 대시보드 | UID | 소스 | 용도 |
 |---------|-----|------|------|
 | **Logs (App)** | `orino-logs` | `grafana-dashboards/logs-overview.json` | 레벨별 로그량·ERROR/WARN/INFO 카운트·로거별 에러 Top·메인 Logs 패널. 변수: `namespace`/`app`/`level`/`search`. traceId→Tempo 링크 |
 | **SLO Overview** | (slo) | `grafana-dashboards/slo-overview.json` | 가용성·지연 SLI, error budget |
-| K8s/노드/파드/리소스 | (내장) | `defaultDashboardsEnabled` | 클러스터·리소스 컨텍스트 |
+
+> 리소스/노드/파드 메트릭이 필요할 때는 Explore에서 직접 쿼리하거나 필요한 패널만 커스텀 대시보드에 추가한다(기본 세트 일괄 노출 대신 선별).
 
 ### 9.1 Logs (App) 대시보드 사용
 
