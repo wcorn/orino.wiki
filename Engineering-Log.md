@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-014](ELOG-014-slo-dashboard-no-data) | 2026-06 | 🔧 트러블슈팅 | SLO 대시보드 전 패널 No data | istio 버킷 라벨이 `le="500.0"`인데 룰은 `le="500"` 조회(매칭 0). 가용성은 5xx 없을 때 zero-fill 누락. le 교정 + `or 0*total` |
 | [ELOG-013](ELOG-013-be-ci-parallel-jobs) | 2026-06 | ⚡ 성능 개선 | BE CI 병렬화로 PR 빌드 ~40% 단축 | test와 image-scan이 독립인데 한 잡에서 순차(377s). 두 잡 분리 병렬 → ~229s |
 | [ELOG-012](ELOG-012-trivy-apk-upgrade-cache) | 2026-06 | 🔧 트러블슈팅 | Trivy가 stale apk upgrade 레이어 캐시로 반복 실패 | Dockerfile에 `apk upgrade`가 있어도 gha 레이어 캐시가 패치 전 결과 재사용. `ARG CACHEBUST`로 빌드마다 무효화 |
 | [ELOG-011](ELOG-011-tailscale-operator-remote-kubectl) | 2026-06 | 🔧 트러블슈팅 | Tailscale operator 원격 kubectl 셋업 함정 | OAuth `auth_keys` 스코프 누락 403, HTTPS 인증서 미활성 `tls: internal error`, subnet route 미승인. 공개 노출 없이 맥에서 kubectl |
