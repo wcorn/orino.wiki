@@ -15,6 +15,8 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-013](ELOG-013-be-ci-parallel-jobs) | 2026-06 | ⚡ 성능 개선 | BE CI 병렬화로 PR 빌드 ~40% 단축 | test와 image-scan이 독립인데 한 잡에서 순차(377s). 두 잡 분리 병렬 → ~229s |
+| [ELOG-012](ELOG-012-trivy-apk-upgrade-cache) | 2026-06 | 🔧 트러블슈팅 | Trivy가 stale apk upgrade 레이어 캐시로 반복 실패 | Dockerfile에 `apk upgrade`가 있어도 gha 레이어 캐시가 패치 전 결과 재사용. `ARG CACHEBUST`로 빌드마다 무효화 |
 | [ELOG-011](ELOG-011-tailscale-operator-remote-kubectl) | 2026-06 | 🔧 트러블슈팅 | Tailscale operator 원격 kubectl 셋업 함정 | OAuth `auth_keys` 스코프 누락 403, HTTPS 인증서 미활성 `tls: internal error`, subnet route 미승인. 공개 노출 없이 맥에서 kubectl |
 | [ELOG-010](ELOG-010-sealed-secrets-repo-moved) | 2026-06 | 🔧 트러블슈팅 | sealed-secrets repo 이전으로 Infra CI 전면 실패 | helm repo가 bitnami-labs→bitnami.github.io 이전(구 URL 404). CI repo-add + Chart.yaml URL 교정 |
 | [ELOG-009](ELOG-009-cloudflare-lax-direct) | 2026-06 | ⚡ 성능 개선 | Cloudflare LAX 라우팅 지연 → 집 회선 직결 | 무료 CF anycast가 한국→LAX 라우팅. CF 제거 + Route53 wildcard + MetalLB + cert-manager 직결 → TTFB 872ms→12~26ms |
