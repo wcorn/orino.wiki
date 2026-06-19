@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-017](ELOG-017-argocd-self-managed-gitops) | 2026-06 | 🔧 트러블슈팅 | ArgoCD 본체를 App-of-Apps 자기관리로 전환 | repo-server throttle(info) 추적 중 ArgoCD 본체가 GitOps 밖(수동 helm upgrade)임을 발견. multi-source self-managed Application로 편입, values는 부트스트랩과 단일 소스 공유. 이후 머지만으로 자동 반영 |
 | [ELOG-016](ELOG-016-alertmanager-discord-never-delivered) | 2026-06 | 🚨 장애 대응 | 알림이 Discord로 한 번도 전달 안 됨 | operator가 discord `webhook_url_file` 거부→config 통째 null fallback. 37h tempo 다운도 무통보. AlertmanagerConfig CRD `apiURL`로 전환 |
 | [ELOG-015](ELOG-015-tempo-oom-crashloop) | 2026-06 | 🔧 트러블슈팅 | tempo-0 OOMKilled CrashLoop(434회) | resources가 top-level이라 무시→LimitRange 기본 512Mi 적용→OOM. `.Values.tempo.resources`로 이동+1.5Gi, retention 7일, 샘플링 100→10 |
 | [ELOG-014](ELOG-014-slo-dashboard-no-data) | 2026-06 | 🔧 트러블슈팅 | SLO 대시보드 전 패널 No data | istio 버킷 라벨이 `le="500.0"`인데 룰은 `le="500"` 조회(매칭 0). 가용성은 5xx 없을 때 zero-fill 누락. le 교정 + `or 0*total` |
