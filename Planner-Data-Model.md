@@ -5,12 +5,13 @@
 
 ## 1. 개요
 
-신규 영속 테이블은 **`google_account` 1개**뿐이다.
+신규 영속 테이블은 **`google_account` 1개**(+ 복습 미러 활성화 시 `review_calendar_mirror`)이다.
 
 ```
-member (1) ──────< (1) google_account     # 단일 사용자: 1 row (member_id UNIQUE)
+member (1) ──────< (1) google_account             # 단일 사용자: 1 row (member_id UNIQUE)
+member (1) ──────< (N) review_calendar_mirror     # 복습 미러링(§7) — dueDate당 1행
 
-review_schedule / study_material / flashcard   # 기존 그대로 (복습 오버레이로 읽기 재사용)
+review_schedule / study_material / flashcard       # 기존 그대로 (복습 오버레이로 읽기 재사용)
 ```
 
 일정·할 일은 Google Calendar / Google Tasks가 보관한다. orino는 표시할 때마다 라이브로 조회한다.
@@ -57,8 +58,38 @@ Google OAuth 연동 자격증명. 단일 사용자라 1 row지만 `member_id` FK
 
 일정/할 일은 엔티티가 없다. BE는 Google API 응답 DTO를 그대로 사용자 시간대로 정규화해 응답에 싣는다(저장 없음).
 
-## 5. 비목표
+## 6. 복습 미러링 (Review Calendar Mirror)
 
-- 일정(event) / 할 일(task) 로컬 미러 테이블 **없음**
+복습을 보조 캘린더로 단방향 push하는 하위 기능. 상세는 **[복습 → Google Calendar 단방향 미러링](Review-Calendar-Mirror)** 참고.
+
+### 6.1 `review_calendar_mirror` (신규)
+
+dueDate 묶음 ↔ Google 이벤트 매핑. 행 존재 = 그날 미러 중, `pending_count=0` 도달 시 행·이벤트 삭제.
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| `id` | BIGINT | PK AI | |
+| `member_id` | BIGINT | NOT NULL, FK→`member(id)` | |
+| `due_date` | DATE | NOT NULL | 복습 묶음 로컬 날짜 |
+| `google_event_id` | VARCHAR(255) | NOT NULL | 보조 캘린더 종일 이벤트 id |
+| `pending_count` | INT | NOT NULL | 마지막 동기화 시 남은 PENDING 수 |
+| `synced_at` | DATETIME(6) | NOT NULL | 마지막 동기화 |
+| `created_at`/`updated_at` | DATETIME(6) | NOT NULL | JPA Auditing |
+
+- **UNIQUE** `(member_id, due_date)`.
+
+### 6.2 `google_account` 컬럼 추가
+
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| `review_calendar_id` | VARCHAR(255) NULL | 보조 "orino 복습" 캘린더 id |
+| `review_mirror_enabled` | BIT(1) NOT NULL DEFAULT 0 | 미러 토글 상태 (BOOLEAN은 `BIT(1)` — Hibernate validate 호환, [DB 마이그레이션](DB-Migration)) |
+
+### Liquibase
+- `0NN-create-review-calendar-mirror.yaml`, `0NN-add-google-account-review-mirror.yaml` — Planner 최신 changelog 다음 번호. `tableExists`/`columnExists` 가드.
+
+## 7. 비목표
+
+- 일정(event) / 할 일(task) 로컬 미러 테이블 **없음** (복습 미러는 dueDate↔eventId 매핑만, 이벤트 본문 미저장)
 - syncToken / 동기화 상태 테이블 **없음**
 - 자료별 캘린더 색상 컬럼 **없음**(카테고리 모듈과 함께 차기 — [Study Planner 결정 기록](Study-Planner-Open-Items) §4.5.2와 동일 기조)

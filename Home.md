@@ -68,6 +68,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [API 설계](Planner-API-Spec)
 - [화면 설계](Planner-UI-Design)
 - [결정 기록](Planner-Open-Items)
+- [복습 → Google Calendar 단방향 미러링](Review-Calendar-Mirror) (하위 기능)
 
 ## 모듈 5: Routine (반복 루틴 / 고정 일정)
 
