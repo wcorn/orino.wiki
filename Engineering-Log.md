@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-018](ELOG-018-calendar-feed-serial-latency) | 2026-06 | ⚡ 성능 개선 | 통합 캘린더 피드 p95 SLO 위반(직렬 외부호출+tasks 무캐시) | `getFeed`가 events·reviews·tasks를 직렬 실행, tasks는 매 요청 라이브 호출. tasks Redis 캐시 + events·tasks 가상스레드 병렬화(복습은 요청 스레드 유지). 알림 재발 없음·slow-ratio 0% |
 | [ELOG-017](ELOG-017-argocd-self-managed-gitops) | 2026-06 | 🔧 트러블슈팅 | ArgoCD 본체를 App-of-Apps 자기관리로 전환 | repo-server throttle(info) 추적 중 ArgoCD 본체가 GitOps 밖(수동 helm upgrade)임을 발견. multi-source self-managed Application로 편입, values는 부트스트랩과 단일 소스 공유. 이후 머지만으로 자동 반영 |
 | [ELOG-016](ELOG-016-alertmanager-discord-never-delivered) | 2026-06 | 🚨 장애 대응 | 알림이 Discord로 한 번도 전달 안 됨 | operator가 discord `webhook_url_file` 거부→config 통째 null fallback. 37h tempo 다운도 무통보. AlertmanagerConfig CRD `apiURL`로 전환 |
 | [ELOG-015](ELOG-015-tempo-oom-crashloop) | 2026-06 | 🔧 트러블슈팅 | tempo-0 OOMKilled CrashLoop(434회) | resources가 top-level이라 무시→LimitRange 기본 512Mi 적용→OOM. `.Values.tempo.resources`로 이동+1.5Gi, retention 7일, 샘플링 100→10 |
