@@ -69,6 +69,17 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Planner-UI-Design)
 - [결정 기록](Planner-Open-Items)
 
+## 모듈 5: Routine (반복 루틴 / 고정 일정)
+
+시작일~종료일 + 반복 규칙을 지정하면 Google Calendar 반복 이벤트로 자동 생성. 체크형 습관 + 시간 고정 일정 통합. Planner 위에 올라간다. 기획 완료 — 구현 대기.
+
+- [유스케이스](Routine-Usecase)
+- [시스템 아키텍처](Routine-Architecture)
+- [데이터 모델링](Routine-Data-Model)
+- [API 설계](Routine-API-Spec)
+- [화면 설계](Routine-UI-Design)
+- [결정 기록](Routine-Open-Items)
+
 ## 모듈 3: Tools (보류)
 
 v2 검증 이후 재개 검토. 기획 문서는 보존된다.
