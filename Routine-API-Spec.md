@@ -1,6 +1,8 @@
 # API 설계: Routine (반복 루틴 / 고정 일정)
 
 > **범위**: 루틴(=Google Calendar 반복 이벤트) 생성/목록/수정/삭제 프록시 + 습관 완료 체크 토글. 루틴 인스턴스 조회는 기존 통합 피드(`GET /planner/calendar`)에 `routine` 메타를 덧붙이는 방식으로 흡수한다.
+>
+> **상태**: ✅ 구현 완료 — R0~R5 (2026-06). 관련 PR: #589~#597 (BE #589/#590/#591/#592/#593, FE #594/#595/#596/#597).
 > Planner API 위에 올라가며 인증·에러·시간대 규약을 상속한다. 결정 근거는 [결정 기록](Routine-Open-Items).
 
 Base URL: `/api`
@@ -18,7 +20,7 @@ Planner 에러 코드를 재사용한다([Planner API](Planner-API-Spec) §1).
 | PLN-ERR-004 | 502 | Google API 호출에 실패했습니다 |
 | PLN-ERR-005 | 401 | Google 연동이 만료되어 재연결이 필요합니다 |
 
-루틴 전용 코드가 필요하면 `PLN-ERR-006`(반복 규칙 무효) 등으로 구현 중 보강.
+구현에서는 별도 코드 없이 `PLN-ERR-002`(ROUTINE_INVALID_RULE, 400)가 반복 규칙/scope/날짜 오류를 모두 포괄한다.
 
 ## 2. 엔드포인트 목록
 
