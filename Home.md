@@ -81,6 +81,17 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Routine-UI-Design)
 - [결정 기록](Routine-Open-Items)
 
+## 모듈 6: 데일리 플랜 (Day Plan)
+
+하루를 시간 블록으로 구성한 "반복되는 하루 템플릿". 플랜 단위 반복(매일/주간/매월)으로 일/주 타임라인에 배경 레이어로 깔리고, 실제 일정을 그 위에 얹는다. orino가 진실 — primary는 안 건드리고, 차임이 필요한 블록만 보조 캘린더 "orino 플랜"에 단방향 미러. 기획 완료 — 구현 대기.
+
+- [유스케이스](Day-Plan-Usecase)
+- [시스템 아키텍처](Day-Plan-Architecture)
+- [데이터 모델링](Day-Plan-Data-Model)
+- [API 설계](Day-Plan-API-Spec)
+- [화면 설계](Day-Plan-UI-Design)
+- [결정 기록](Day-Plan-Open-Items)
+
 ## 모듈 3: Tools (보류)
 
 v2 검증 이후 재개 검토. 기획 문서는 보존된다.
