@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-020](ELOG-020-alloy-river-helm-tpl-silent-noop) | 2026-06 | 🔧 트러블슈팅 | alloy config의 River `{{ }}`가 Helm tpl에 평가돼 조용히 미동작 | BE 로그 message 축약 stage.template이 배포 후 `template=""`로 비워짐 — alloy 차트가 configMap.content를 Helm tpl로 렌더해 River Go-template을 평가. fmt·sync 통과하지만 no-op. `{{ }}` 없는 `stage.output { source="message" }`로 전환 + 파드 로드값/실증 검증 |
 | [ELOG-019](ELOG-019-grafana-datasource-stale-pvc-drift) | 2026-06 | 🔧 트러블슈팅 | 로그 대시보드 "json parse 에러"에서 시작한 4겹 드리프트 | 수동 대시보드 `\| json`이 nginx 로그서 실패 → 표준 대시보드 datasource not found → sidecar reload 401(admin 비번 드리프트) → 500(stale PVC 교착). 뿌리는 persistence PVC가 코드와 어긋난 옛 상태 보존. 대시보드 일원화+admin SealedSecret+persistence 비활성화. datasource 3→5, Tempo/Thanos 85일만에 정상화 |
 | [ELOG-018](ELOG-018-calendar-feed-serial-latency) | 2026-06 | ⚡ 성능 개선 | 통합 캘린더 피드 p95 SLO 위반(직렬 외부호출+tasks 무캐시) | `getFeed`가 events·reviews·tasks를 직렬 실행, tasks는 매 요청 라이브 호출. tasks Redis 캐시 + events·tasks 가상스레드 병렬화(복습은 요청 스레드 유지). 알림 재발 없음·slow-ratio 0% |
 | [ELOG-017](ELOG-017-argocd-self-managed-gitops) | 2026-06 | 🔧 트러블슈팅 | ArgoCD 본체를 App-of-Apps 자기관리로 전환 | repo-server throttle(info) 추적 중 ArgoCD 본체가 GitOps 밖(수동 helm upgrade)임을 발견. multi-source self-managed Application로 편입, values는 부트스트랩과 단일 소스 공유. 이후 머지만으로 자동 반영 |
