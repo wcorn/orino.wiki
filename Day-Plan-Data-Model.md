@@ -1,101 +1,81 @@
-# 데이터 모델링: 데일리 플랜 (Day Plan)
+# 데이터 모델링: 주간 계획표 (Weekly Plan)
 
-> **범위**: Routine과 달리 **orino가 진실**이므로 플랜 정의를 로컬 테이블에 저장한다. 신규 테이블 2개(`day_plan`, `day_plan_block`) + `google_account` 컬럼 2개(미러용). 미러 매핑은 별도 테이블 없이 블록 행의 `google_event_id`로 보관한다.
+> **범위**: 멤버당 단일 주간 템플릿의 시간 블록을 로컬 테이블 **하나**(`day_plan_block`)에 저장한다. 플랜 wrapper·반복 규칙·미러 매핑·Google 컬럼 **전부 없음**(재설계로 제거).
 >
-> **상태**: 기획 완료 — 구현 대기. 결정 근거는 [결정 기록](Day-Plan-Open-Items) 참고.
+> **상태**: 기획(재설계) 완료 — 구현 대기. 옛 설계 폐기 경위는 [결정 기록](Day-Plan-Open-Items) §0 참고.
 
 ## 1. 개요
 
 ```
-member (1) ──< (N) day_plan (1) ──< (N) day_plan_block
-                  │                         │
-                  └ RRULE(반복 규칙) 보관      └ start/end 시간 · 라벨 · 차임 · google_event_id(미러 매핑)
-
-google_account                                # Planner 그대로 + 컬럼 2개(plan_calendar_id, plan_mirror_enabled)
-[보조 캘린더 "orino 플랜" 반복 이벤트]            # 차임 투영(orino 외부, 단방향)
+member (1) ──< (N) day_plan_block       # 멤버에 직접 종속. wrapper 테이블 없음
+                       └ day_of_week · start/end TIME · label · color
 ```
 
-- 플랜의 제목·반복 규칙·블록은 **모두 orino DB**가 진실. Google은 차임 알림 투영본만 보관.
-- 미러 ON 블록은 보조 캘린더 반복 이벤트와 1:1로 매핑되며, 그 이벤트 id를 `day_plan_block.google_event_id`에 보관(404 시 재생성=self-heal).
+- 한 주의 모든 블록 = 그 멤버의 `day_plan_block` 행 전체. 이게 곧 "단일 주간 템플릿".
+- Google·보조 캘린더·`google_event_id`·미러 매핑 일체 없음.
 
-## 2. `day_plan` 테이블
+## 2. `day_plan_block` 테이블
 
-반복되는 하루 템플릿. 플랜 1개 = 블록 묶음 + 반복 규칙.
-
-| 컬럼 | 타입 | 제약 | 설명 |
-|------|------|------|------|
-| `id` | BIGINT | PK, AUTO_INCREMENT | |
-| `member_id` | BIGINT | NOT NULL, FK→`member(id)` | 소유자 |
-| `name` | VARCHAR(100) | NOT NULL | 플랜 이름("평일 공부") |
-| `color` | VARCHAR(20) | NULL | 배경 띠 색(디자인 토큰 키 또는 hex) |
-| `freq` | VARCHAR(10) | NOT NULL | `DAILY` \| `WEEKLY` \| `MONTHLY` |
-| `interval_val` | INT | NOT NULL DEFAULT 1 | N일/N주 간격 |
-| `by_day` | VARCHAR(40) | NULL | WEEKLY 요일 CSV(`MO,WE,FR`) |
-| `by_month_day` | VARCHAR(80) | NULL | MONTHLY 일자 CSV(`1,15`) |
-| `starts_on` | DATE | NOT NULL | DTSTART(첫 적용 날짜) |
-| `until` | DATE | NULL | 종료일(포함). NULL=무기한 |
-| `enabled` | BIT(1) | NOT NULL DEFAULT 1 | 플랜 활성(끄면 펼침·미러 제외) |
-| `created_at` | DATETIME(6) | NOT NULL | JPA Auditing |
-| `updated_at` | DATETIME(6) | NOT NULL | JPA Auditing |
-
-- **INDEX**: `(member_id, enabled)` — 활성 플랜 일괄 조회 후 기간 펼침.
-- 반복 규칙은 컬럼으로 분해 저장(역파싱 불필요·쿼리 용이). `RecurrenceRule` VO와 1:1 매핑.
-- BOOLEAN은 `BIT(1)`로 — Hibernate `validate` 호환([DB 마이그레이션](DB-Migration), [Liquibase boolean=BIT(1)]).
-
-## 3. `day_plan_block` 테이블
-
-플랜 안의 시간 블록. 하루 일과의 한 칸.
+요일별 시간 블록. 한 주 계획표의 한 칸.
 
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
 | `id` | BIGINT | PK, AUTO_INCREMENT | |
-| `plan_id` | BIGINT | NOT NULL, FK→`day_plan(id)` | 소속 플랜 |
+| `member_id` | BIGINT | NOT NULL, FK→`member(id)` | 소유자(블록이 직접 보유) |
+| `day_of_week` | TINYINT | NOT NULL | 요일 `0=일 … 6=토` |
 | `start_time` | TIME | NOT NULL | 시작(벽시계, 예: 08:00) |
-| `end_time` | TIME | NULL | 종료. NULL=시점 블록(기상 등) |
+| `end_time` | TIME | NOT NULL | 종료. **항상 `> start_time`**(구간 블록) |
 | `label` | VARCHAR(100) | NOT NULL | 블록 라벨("개인 프로젝트") |
-| `chime` | BIT(1) | NOT NULL DEFAULT 0 | 차임(보조 캘린더 미러 + 시작 알림) 여부 |
-| `sort_order` | INT | NOT NULL DEFAULT 0 | 표시 정렬(보통 start_time 순) |
-| `google_event_id` | VARCHAR(255) | NULL | 미러 반복 이벤트 id(미러 OFF/비차임이면 NULL) |
+| `color` | VARCHAR(20) | NULL | 블록 색(디자인 토큰 키 또는 hex) |
+| `sort_order` | INT | NOT NULL DEFAULT 0 | 동일 요일 내 표시 정렬(보통 start 순) |
 | `created_at` | DATETIME(6) | NOT NULL | JPA Auditing |
 | `updated_at` | DATETIME(6) | NOT NULL | JPA Auditing |
 
-- **INDEX**: `(plan_id, sort_order)` — 플랜별 블록 정렬 로드.
-- `end_time` NULL = "시점" 블록(예: 08:00 기상) — 배경 띠 대신 마커로 표시 가능. 미러 시 짧은(예: 0~5분) 이벤트로 push.
-- `google_event_id`는 **미러 매핑**. 차임 ON & 미러 ON일 때만 채워진다. 별도 매핑 테이블을 두지 않는다(블록과 1:1).
-- 플랜 삭제 시 블록 cascade. member 삭제 시 cascade(기존 관례).
+- **INDEX**: `(member_id, day_of_week, start_time)` — 멤버 주간 블록을 요일·시각 순 일괄 로드.
+- 옛 모델 대비 변경: `plan_id`→`member_id`, **추가** `day_of_week`·`color`, **제거** `chime`·시점 블록(`end_time` NULL) 개념. `end_time`은 NOT NULL.
+- member 삭제 시 cascade(기존 관례).
 
-## 4. `google_account` 컬럼 추가 (미러용)
+## 3. 제거된 것 (옛 설계)
 
-복습 미러의 `review_calendar_id`/`review_mirror_enabled`와 **동일 패턴**의 별도 컬럼.
+재설계로 다음 스키마 요소를 **모두 폐기**한다:
 
-| 컬럼 | 타입 | 설명 |
-|------|------|------|
-| `plan_calendar_id` | VARCHAR(255) NULL | 보조 "orino 플랜" 캘린더 id(최초 ON 시 생성·저장) |
-| `plan_mirror_enabled` | BIT(1) NOT NULL DEFAULT 0 | 데일리 플랜 미러 토글 상태 |
+| 폐기 | 사유 |
+|------|------|
+| `day_plan` 테이블 전체 | 단일 템플릿이라 wrapper 불필요. `member_id`를 블록이 직접 보유 |
+| `freq`/`interval_val`/`by_day`/`by_month_day`/`starts_on`/`until` | 반복 펼침 없음("이번 주=매주") |
+| `enabled` | 활성/비활성 관리 없음 |
+| `day_plan_block.chime` | 알림 없음 |
+| `day_plan_block.google_event_id` | 미러 없음 |
+| `google_account.plan_calendar_id` / `plan_mirror_enabled` | 미러 토글 없음 |
 
-- "orino 복습"과 **별도 캘린더**(색·토글 분리). OFF 시 이벤트·매핑은 정리하되 빈 보조 캘린더는 보존(재 ON 즉시).
+## 4. 엔티티 (JPA)
 
-## 5. 엔티티 (JPA)
-
-`ds.project.orino.domain.planner.dayplan.entity.DayPlan` / `DayPlanBlock`
+`ds.project.orino.domain.planner.dayplan.entity.DayPlanBlock`
 - `created_at`/`updated_at`은 `@CreatedDate`/`@LastModifiedDate`.
-- `DayPlan` 1 : N `DayPlanBlock` (cascade ALL, orphanRemoval). 블록은 플랜에 종속.
-- `freq`는 enum 매핑, `by_day`/`by_month_day`는 CSV ↔ `List`/`Set` 변환(컨버터).
+- wrapper 엔티티(`DayPlan`)·`DayPlanFreq` enum·CSV 컨버터 제거.
+- 단순 평면 엔티티 1개. 연관은 `member_id` 컬럼만(필요 시 `@ManyToOne Member` 대신 FK 값 보유 — 기존 관례 따름).
 
-## 6. Liquibase
+## 5. 마이그레이션 (Liquibase)
 
-- 마이그레이션 파일(최신 changelog 다음 번호 부여 — 현재 최신 `024-create-routine-check`, 복습 미러 적용 시 그다음):
-  - `0NN-create-day-plan.yaml` — `day_plan` + `day_plan_block`(FK→`day_plan`).
-  - `0NN-add-google-account-plan-mirror.yaml` — `google_account`에 컬럼 2개.
-- 관례 준수: `tableExists`/`columnExists`/`not …` preCondition 가드, `member(id)`·`day_plan(id)` FK, `DATETIME(6)`, `BIT(1)`. 상세는 [DB 마이그레이션](DB-Migration).
+옛 DP0가 적용한 `028-create-day-plan.yaml`(day_plan + day_plan_block, 반복/차임 포함)을 **재설계로 갈아엎는다**. 기능이 사용자에게 노출된 적 없으므로 데이터 보존 불필요.
 
-## 7. Redis 키
+- `029-reshape-day-plan.yaml`(번호는 머지 시점 최신 다음):
+  - `day_plan` 테이블 **drop**(있으면), `day_plan_block` 테이블 **drop 후 재생성** 또는 `alter`(plan_id·chime·google_event_id 제거, member_id·day_of_week·color 추가).
+  - **권장**: drop-and-recreate(미사용 테이블이라 단순·안전).
+- `google_account`에 plan 미러 컬럼이 추가된 적 없으면 별도 작업 불필요(옛 설계 컬럼은 DP0 #608에 포함되지 않았다면 무시).
+- 관례 준수: `tableExists`/`columnExists` preCondition 가드, `member(id)` FK, `DATETIME(6)`, `TINYINT`. 상세는 [DB 마이그레이션](DB-Migration).
 
-신규 키 없음. Planner의 `google:cal-cache:*`(통합 피드 단기 캐시)를 공유한다. 배경 레이어 펼침은 캐시 대상 아님(저렴). 미러 push 후 영향 기간 캐시는 무효화하지 않아도 무방(보조 캘린더는 피드에 안 보임).
+## 6. 제거 대상 코드 (옛 DP0 #608)
+
+스키마와 함께 다음 BE 코드를 삭제한다: `DayPlan`(엔티티)·`DayPlanFreq`·`DayPlanRepository`·`PlanExpander`·`DayPlanRecurrenceMapper`·`DayPlanRecurrence`(DTO)·`PlanInstancesResponse`·펼침(`/instances`) 컨트롤러/서비스 경로·관련 테스트(`PlanExpanderTest`).
+
+## 7. Redis / 캐시
+
+신규 키 없음. 외부 피드가 없으므로 캐시 대상도 없다.
 
 ## 8. 비목표
 
-- 펼침(인스턴스) 결과 저장 테이블 — 요청 시 계산(소수 플랜)
-- 인스턴스 예외("이 날짜만") 테이블 — v1 제외(차후 `day_plan_exception` 후보)
-- 블록 완료/실제 시간 추적 테이블 — v1 제외
-- 미러 매핑 전용 테이블 — 블록 행 `google_event_id`로 충분
+- 플랜 wrapper / 반복 규칙 / 펼침 결과 저장 테이블
+- 미러 매핑·`google_event_id`·Google 컬럼
+- 인스턴스 예외("이 날짜만") 테이블 — v1 제외
+- 블록 완료/시간 추적 테이블 — v1 제외
