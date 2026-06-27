@@ -1,7 +1,9 @@
 # 복습 → Google Calendar 단방향 미러링
 
-> **상태: 기획 완료 — 구현 대기.** Planner 모듈의 하위 기능. [Planner 결정 기록 §4.2](Planner-Open-Items)에서 "후속"으로 미뤘던 "복습 → Google 내보내기"를 활성화한다.
+> **상태: 구현 완료 (2026-06-27).** RM0~RM4 머지 — 스키마·클라이언트 확장(#614) · `reconcileDate`+훅(#617) · 토글 API+백필(#618) · FE 토글 UI(#621) · 엣지 테스트(#624). Planner 모듈의 하위 기능. [Planner 결정 기록 §4.2](Planner-Open-Items)에서 "후속"으로 미뤘던 "복습 → Google 내보내기"를 활성화한다.
 > **요약**: orino 복습 일정을 **보조 캘린더 "orino 복습"** 에 종일 이벤트로 push해 휴대폰·워치 등 어디서나 보이고 Google 알림을 받는다. **순수 단방향**(orino=진실, Google=투영). 하루치 복습을 **dueDate당 1개 "복습 N개" 묶음 이벤트**로 미러한다.
+>
+> **구현 노트 (설계 대비 차이)**: ① Liquibase는 `026-add-google-account-review-mirror`(컬럼 2개) + `027-create-review-calendar-mirror`(테이블). ② 묶음 이벤트 설명(description)은 자료 제목별 개수("수학: 2개")만 담고, **링크는 데이터 모델에 URL 필드가 없어 제외**(차기). ③ 미러 reconcile은 복습 생성/완료 트랜잭션 **커밋 후**(`afterCommit` + `REQUIRES_NEW`)에 실행해 Google 장애가 복습 자체를 롤백하지 않는다. 토글 enable은 활성화 커밋을 백필보다 먼저 끝내 reconcile이 enabled 상태를 보게 한다.
 
 ## 1. 배경 / 동기
 
