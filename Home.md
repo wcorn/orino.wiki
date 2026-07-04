@@ -60,7 +60,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 ## 모듈 4: Planner (Google Calendar 연동)
 
-일정(Google Calendar)·할 일(Google Tasks)·복습(orino)을 한 캘린더에서. 기획 완료 — 구현 대기.
+일정(Google Calendar)·할 일(Google Tasks)·복습(orino)을 한 캘린더에서. ✅ 구현 완료 (2026-06).
 
 - [유스케이스](Planner-Usecase)
 - [시스템 아키텍처](Planner-Architecture)
@@ -72,7 +72,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 ## 모듈 5: Routine (반복 루틴 / 고정 일정)
 
-시작일~종료일 + 반복 규칙을 지정하면 Google Calendar 반복 이벤트로 자동 생성. 체크형 습관 + 시간 고정 일정 통합. Planner 위에 올라간다. 기획 완료 — 구현 대기.
+시작일~종료일 + 반복 규칙을 지정하면 Google Calendar 반복 이벤트로 자동 생성. 체크형 습관 + 시간 고정 일정 통합. Planner 위에 올라간다. ✅ 구현 완료 (2026-06).
 
 - [유스케이스](Routine-Usecase)
 - [시스템 아키텍처](Routine-Architecture)
@@ -83,7 +83,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 ## 모듈 6: 주간 계획표 (Weekly Plan, 구 Day Plan)
 
-일~토 한 주를 시간 블록으로 그리는 독립 페이지 한 장. "내가 어떻게 살지"의 모양을 요일별로 배치하는 **정적 시각 템플릿** — 캘린더 연동·알림·반복 펼침 없음. 멤버당 단일 주간 템플릿이며 orino 내부에만 존재한다. 기획(재설계) 완료 — 구현 대기. (옛 "반복 하루 템플릿 + 캘린더 배경 + Google 차임 미러" 설계는 2026-06-27 축소 재설계로 폐기, [결정 기록](Day-Plan-Open-Items) §0)
+일~토 한 주를 시간 블록으로 그리는 독립 페이지 한 장. "내가 어떻게 살지"의 모양을 요일별로 배치하는 **정적 시각 템플릿** — 캘린더 연동·알림·반복 펼침 없음. 멤버당 단일 주간 템플릿이며 orino 내부에만 존재한다. ✅ 구현 완료 (2026-06, WP0 #633 · WP1 #636). (옛 "반복 하루 템플릿 + 캘린더 배경 + Google 차임 미러" 설계는 2026-06-27 축소 재설계로 폐기, [결정 기록](Day-Plan-Open-Items) §0)
 
 - [유스케이스](Day-Plan-Usecase)
 - [시스템 아키텍처](Day-Plan-Architecture)
@@ -91,6 +91,17 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [API 설계](Day-Plan-API-Spec)
 - [화면 설계](Day-Plan-UI-Design)
 - [결정 기록](Day-Plan-Open-Items)
+
+## 모듈 7: 메모 (Memo)
+
+학습 자료와 무관하게 아무 때나 적는 **독립 메모장**. Notion 스타일 트리 + Tiptap 에디터 + 자동 저장. Study Planner 노트의 에디터 엔진을 재활용하되, 자료에 종속되지 않는 최상위 메모를 별도 테이블·API·라우트로 다룬다. 기획 진행 중.
+
+- [유스케이스](Memo-Usecase)
+- [시스템 아키텍처](Memo-Architecture)
+- [데이터 모델링](Memo-Data-Model)
+- [API 설계](Memo-API-Spec)
+- [화면 설계](Memo-UI-Design)
+- [결정 기록](Memo-Open-Items)
 
 ## 모듈 3: Tools (보류)
 
