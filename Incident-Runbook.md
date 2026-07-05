@@ -196,6 +196,8 @@ hikaricp_connections_active / hikaricp_connections_max
   - `/assets/`는 `try_files $uri =404` 로 **없는 파일은 404** (HTML 셸 폴백 차단 → CF가 HTML을 `.js`로 캐시하는 일 원천 차단), 해시 파일명이므로 `Cache-Control: public, max-age=31536000, immutable`.
   - `index.html`은 `Cache-Control: no-cache, no-store, must-revalidate` 로 캐시 금지(배포마다 최신 해시 참조).
 
+> ℹ️ **2026-06-15 이후 현행 참고** (ELOG-009): Cloudflare를 완전 제거하고 집 회선 직결로 전환했다. 따라서 위 **엣지 캐시 오염·"Cloudflare 캐시 퍼지" 조치는 더 이상 적용되지 않는다**(CF POP 캐시 자체가 없음). 근본 원인인 SPA fallback 버그는 PR #424(`try_files $uri =404`)로 이미 차단됐으므로, 동일 증상 재발 시엔 nginx 설정과 롤링 배포 중 옛 파드 응답만 확인하면 된다.
+
 ## 6. 에스컬레이션
 
 현재 단일 운영자. 외부 에스컬레이션 대상 없음.

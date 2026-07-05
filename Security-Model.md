@@ -26,14 +26,14 @@ orino의 보안 위협 식별·완화 전략. 단일 사용자 + 셀프 호스�
 | SQL Injection | 낮음 | 높음 | JPA parameterized query 강제 |
 | XSS | 낮음 | 중 | React 기본 escape + CSP 헤더 |
 | CSRF | 낮음 | 중 | JWT Authorization 헤더 (쿠키 미사용) |
-| DDoS | 낮음 | 중 | Cloudflare 기본 보호 |
+| DDoS | 낮음 | 중 | CDN 흡수 없음(집 회선 직결) — 감수한 리스크(§3.1·§4), 공유기 443만 포워딩·향후 Istio rate limit |
 | Public endpoint 정보 노출 | 중 | 낮음 | Swagger prod 비활성·민감 에러 메시지 마스킹 |
 
 ### 2.2 봇/크롤러
 
 | 위협 | 완화 |
 |------|------|
-| 자동화 스캐너 | Cloudflare bot protection, 비정상 트래픽 Istio rate limit |
+| 자동화 스캐너 | 비정상 트래픽 Istio rate limit(향후), 관리 포트 내부 only (CF bot protection은 CF 제거로 상실) |
 | 취약점 스캔 | Actuator `/actuator` 외부 미노출 (관리 포트 9090 내부 only) |
 
 ### 2.3 공급망 공격
@@ -59,19 +59,22 @@ orino의 보안 위협 식별·완화 전략. 단일 사용자 + 셀프 호스�
 
 ```
 Internet
+   │  Route53 wildcard A (orino.dev / *.orino.dev) → 집 공인 IP (직결)
+   ▼
+공유기 443 포워딩 → MetalLB(L2) VIP 192.168.0.240
    │
    ▼
-Cloudflare Tunnel (DDoS, WAF 기본, TLS 자동)
-   │
-   ▼
-Istio Gateway (호스트 기반 라우팅)
+Istio Gateway (cert-manager + Let's Encrypt wildcard, TLS 443 종단 · 호스트 기반 라우팅)
    │
    ▼
 Pod (Istio sidecar, mTLS 지원)
 ```
 
-- **LoadBalancer·NodePort 미사용** → 외부에서 클러스터 IP 직접 접근 불가
-- Cloudflare가 origin IP 은닉
+> **2026-06 Cloudflare 완전 제거 → 집 회선 직결** (ELOG-009, #456). 무료 CF anycast의 LAX 라우팅 지연(TTFB 872ms→~20ms)을 없애려 CF·터널을 걷어냈고, 그 대가로 CF가 제공하던 방어(DDoS 흡수·WAF·bot protection·origin IP 은닉·기본 보안헤더)를 함께 상실했다. 단일 사용자·개인 프로젝트라 **감수한 리스크**로 두되, 대체 가능한 것(TLS)은 대체하고 남은 항목은 §4에 명시한다.
+
+- **NodePort 미사용, LoadBalancer는 MetalLB(L2)로 사설망 VIP만 할당** → 외부에서 노드/클러스터 IP 직접 접근 불가
+- **공인 IP 노출**: CF origin 은닉이 사라져 Route53 A레코드가 집 공인 IP를 그대로 가리킨다. 공유기에서 **443만 포워딩**하고 나머지 포트는 차단해 노출면을 최소화한다
+- **TLS**: cert-manager + Let's Encrypt wildcard 인증서(Route53 DNS-01)로 istio Gateway 443에서 종단 — CF 자동 TLS를 대체
 - 관리 포트(9090, 3000 등)는 내부 네트워크에만 노출
 
 ### 3.2 인증·인가
@@ -104,7 +107,8 @@ Pod (Istio sidecar, mTLS 지원)
 |------|---------|------|
 | Rate limiting (로그인) | 없음 | Istio EnvoyFilter·Spring Security로 추가 검토 |
 | CSP 헤더 | 없음 | React 빌드 시 meta/Nginx 설정 |
-| 보안 헤더 (HSTS 등) | Cloudflare 기본값 의존 | 명시적 설정 검토 |
+| 보안 헤더 (HSTS 등) | 없음 (CF 기본값 의존분이 CF 제거로 사라짐) | istio Gateway·Nginx에서 명시적 설정 필요 |
+| WAF / DDoS 흡수 | 없음 (CF 제거, ELOG-009) | 감수한 리스크. 향후 Istio EnvoyFilter rate limit·공유기/방화벽 레벨 차단 검토 |
 | Audit log | Loki의 애플리케이션 로그만 | Kubernetes audit log·Istio access log 별도 인덱싱 |
 | Network Policy | 없음 | 네임스페이스·Pod 간 통신 최소화 |
 | 2FA (login) | 없음 | 단일 사용자라 유예 |
@@ -121,9 +125,9 @@ Pod (Istio sidecar, mTLS 지원)
 6. 서비스 재개
 ```
 
-**K8s·GitHub·Cloudflare 키 탈취 의심 시**:
+**K8s·GitHub·AWS 키 탈취 의심 시**:
 ```
-1. 해당 토큰 즉시 revoke (GitHub Settings, Cloudflare Dashboard, K8s ServiceAccount)
+1. 해당 토큰 즉시 revoke (GitHub Settings, AWS IAM(Route53·S3), K8s ServiceAccount)
 2. 새 토큰 발급·저장
 3. Git 커밋 이력·GitHub Actions 로그 감사
 4. 필요 시 SealedSecret master key rotation
@@ -134,7 +138,7 @@ Pod (Istio sidecar, mTLS 지원)
 분기 1회 확인.
 
 - [ ] GitHub repo collaborators·SSH 키 목록 점검
-- [ ] Cloudflare Tunnel·DNS 설정 이상 여부
+- [ ] Route53 DNS·wildcard 인증서(cert-manager/LE) 만료·이상 여부
 - [ ] Dependabot/Trivy 경고 잔량
 - [ ] SealedSecret master key 백업 확인
 - [ ] 비정상 로그인 시도 (Loki audit log)

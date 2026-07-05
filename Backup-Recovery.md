@@ -196,7 +196,7 @@ kubectl get secret mysql-secret -n orino -o jsonpath='{.data.MYSQL_USER}' | base
 3. SealedSecret master key 복원 — §4.3.5 절차로 1Password 백업 import
 4. ArgoCD 재동기화 → 모든 Secret 복호화 성공 확인
 5. AWS S3 → MySQL 백업 파일 임포트
-6. DNS/Cloudflare Tunnel 재연결
+6. DNS 확인(Route53 wildcard A → 집 공인 IP) + 공유기 443 포워딩·MetalLB VIP·cert-manager 인증서 재확인 (집 회선 직결, ELOG-009)
 7. 동작 검증
 ```
 
