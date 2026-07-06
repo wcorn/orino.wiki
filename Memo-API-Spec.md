@@ -1,5 +1,10 @@
 # API 설계: 메모 (Memo)
 
+> ⚠️ **[통합됨] 2026-07-06 — 메모는 노트와 단일 도메인으로 병합되었습니다 (#740, PR #741).**
+> `note.material_id`를 nullable로 완화해 자료 종속 노트(material_id 있음)와 독립 노트(NULL)를 한 테이블/도메인으로 통합했다.
+> API `/api/notes`, 라우트 `/notes`, 사이드바 "노트". 아래 설계 문서는 분리 시절(Epic #718)의 기록이다.
+
+
 > **범위**: 독립 메모장 REST API. Study Planner 노트 API(`/planner/materials/{id}/notes`, `/planner/notes/{id}`)를 자료 종속 없이 최상위 `/memos`로 재구성했다. 모든 응답은 orino 공통 envelope(`code`, `data`)를 따른다.
 
 ## 0. 공통
