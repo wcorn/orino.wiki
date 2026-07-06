@@ -1,8 +1,9 @@
-# API 설계: Study Planner (v2.2)
+# API 설계: Study Planner (v2.3)
 
 > **범위**: 학습 자료 CRUD + 노트(Notion 인라인 하위 페이지) + 플래시카드 CRUD + 복습 사이클 + 복습 캘린더.
 > 카테고리, 목표, 알림 등은 범위 외.
 > **v2.1**: 노트 단건(1:1) → 트리 CRUD. **v2.2**: 인라인 하위 페이지 방식 — **API 엔드포인트는 v2.1 그대로**, 본문 content 안 childPage 노드로 트리 표현.
+> **v2.3**: 순서 카드 도입 — **엔드포인트 추가 없음**. 카드 생성/수정/조회 페이로드에 `type`(BASIC/ORDERING)·`items`(JSON)를 추가하고 `back`을 nullable로 확장. 복습 평가(`/reviews/{id}/complete`)는 그대로.
 
 Base URL: `/api`
 
@@ -38,7 +39,7 @@ Base URL: `/api`
 | DELETE | `/api/planner/notes/{noteId}` | 노트 삭제 (서브트리 cascade) |
 | GET    | `/api/planner/materials/{id}/flashcards` | 카드 목록 |
 | POST   | `/api/planner/materials/{id}/flashcards` | 카드 생성 + 첫 복습 자동 생성 |
-| PATCH  | `/api/planner/flashcards/{id}` | 카드 수정 (front/back) |
+| PATCH  | `/api/planner/flashcards/{id}` | 카드 수정 (type/front/back/items) |
 | DELETE | `/api/planner/flashcards/{id}` | 카드 삭제 (cascade) |
 | GET    | `/api/planner/reviews/today` | 오늘 + 밀린 복습 조회 |
 | GET    | `/api/planner/reviews/calendar` | 기간(월) 복습 일정 조회 (캘린더) |
@@ -334,8 +335,10 @@ GET /api/planner/materials/{materialId}/flashcards
       {
         "id": 11,
         "materialId": 1,
+        "type": "BASIC",
         "front": "정적 팩토리 메서드의 장점 4가지는?",
         "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
+        "items": null,
         "nextReview": {
           "id": 95,
           "scheduledAt": "2026-05-23T04:00:00",
@@ -344,6 +347,25 @@ GET /api/planner/materials/{materialId}/flashcards
           "sequence": 2
         },
         "createdAt": "2026-05-17T10:30:00"
+      },
+      {
+        "id": 12,
+        "materialId": 1,
+        "type": "ORDERING",
+        "front": "kubectl apply 실행 이후 순서대로 배열",
+        "back": null,
+        "items": [
+          { "id": "it_a1", "text": "apiserver 인증/인가" },
+          { "id": "it_b2", "text": "etcd 저장" },
+          { "id": "it_c3", "text": "controller 감지" },
+          { "id": "it_d4", "text": "scheduler 노드 선택" },
+          { "id": "it_e5", "text": "kubelet 파드 생성" }
+        ],
+        "nextReview": {
+          "id": 96, "scheduledAt": "2026-05-19T04:00:00",
+          "intervalDays": 1, "easeFactor": 2.50, "sequence": 1
+        },
+        "createdAt": "2026-05-18T09:00:00"
       }
     ]
   }
@@ -351,58 +373,79 @@ GET /api/planner/materials/{materialId}/flashcards
 ```
 
 - 정렬: 생성순 (`id` ASC)
-- `nextReview`: 가장 가까운 PENDING review (없으면 `null` — 모든 회차 완료된 카드는 v2 시점엔 발생 안 함)
+- `type`: `BASIC` | `ORDERING`. `BASIC`이면 `items = null`, `ORDERING`이면 `back = null`
+- `items`(ORDERING): **항상 정답 순서**(index 0 = 1단계). 각 항목 `{ id, text }`. FE가 복습 시 셔플해서 표시
+- `nextReview`: 가장 가까운 PENDING review (없으면 `null` — 모든 회차 완료된 카드는 v2 시점엔 발생 안 함). 카드 종류와 무관하게 동일
 
 ### 6.2 카드 생성 → 첫 복습 자동 생성
 
+**BASIC 카드**:
 ```
 POST /api/planner/materials/{materialId}/flashcards
 {
+  "type": "BASIC",
   "front": "정적 팩토리 메서드의 장점 4가지는?",
   "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X"
 }
 ```
 
-**Response 201**:
+**ORDERING 카드** (`front`=지시문, `items`=정답 순서 3~7개):
+```
+POST /api/planner/materials/{materialId}/flashcards
+{
+  "type": "ORDERING",
+  "front": "kubectl apply 실행 이후 순서대로 배열",
+  "items": [
+    { "id": "it_a1", "text": "apiserver 인증/인가" },
+    { "id": "it_b2", "text": "etcd 저장" },
+    { "id": "it_c3", "text": "controller 감지" },
+    { "id": "it_d4", "text": "scheduler 노드 선택" },
+    { "id": "it_e5", "text": "kubelet 파드 생성" }
+  ]
+}
+```
+
+> `type` 생략 시 `BASIC`으로 간주(하위 호환).
+
+**Response 201**: 생성된 `flashcard`(6.1의 카드 객체 형식 — `type`/`items` 포함) + `firstReview`(카드 종류 무관 동일).
 ```json
 {
   "code": "SUCCESS",
   "data": {
     "flashcard": {
-      "id": 11,
-      "materialId": 1,
+      "id": 11, "materialId": 1, "type": "BASIC",
       "front": "정적 팩토리 메서드의 장점 4가지는?",
       "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
+      "items": null,
       "createdAt": "2026-05-17T10:30:00"
     },
     "firstReview": {
-      "id": 90,
-      "flashcardId": 11,
-      "sequence": 1,
+      "id": 90, "flashcardId": 11, "sequence": 1,
       "scheduledAt": "2026-05-18T04:00:00",
-      "intervalDays": 1,
-      "easeFactor": 2.50,
-      "status": "PENDING"
+      "intervalDays": 1, "easeFactor": 2.50, "status": "PENDING"
     }
   }
 }
 ```
 
-**제약**:
-- `front`: 필수, 1~1000자 (줄바꿈 허용)
-- `back`: 필수, 1~1000자 (줄바꿈 허용)
+**제약** (위반 시 `400 SP-ERR-002`):
+- `type`: `BASIC` | `ORDERING` (생략 시 BASIC)
+- `front`: 필수, 1~1000자 (줄바꿈 허용) — ORDERING에선 지시문
+- `back`: **BASIC일 때만 필수**, 1~1000자. ORDERING이면 무시(NULL 저장)
+- `items`: **ORDERING일 때만 필수** — **3~7개**, 각 `text` 1~1000자, `id`(문자열) 카드 내 유일. BASIC이면 무시(NULL 저장)
 
 ### 6.3 카드 수정
 
 ```
 PATCH /api/planner/flashcards/{id}
 {
-  "front": "수정된 앞면",
-  "back": "수정된 뒷면"
+  "front": "수정된 지시문",
+  "items": [ { "id": "it_a1", "text": "..." }, ... ]
 }
 ```
 
-복습 일정은 영향 없음. 콘텐츠만 변경.
+- 전송한 필드만 부분 업데이트. `type` 변경도 허용하되, 변경 시 대상 종류의 제약(6.2)을 만족해야 한다(예: BASIC→ORDERING이면 `items` 3~7개 필수).
+- 복습 일정은 영향 없음. 콘텐츠만 변경.
 
 ### 6.4 카드 삭제
 
@@ -442,8 +485,10 @@ GET /api/planner/reviews/today
         "easeFactor": 2.50,
         "flashcard": {
           "id": 11,
+          "type": "BASIC",
           "front": "정적 팩토리 메서드의 장점 4가지는?",
           "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
+          "items": null,
           "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
         },
         "preview": {
@@ -461,6 +506,7 @@ GET /api/planner/reviews/today
 - `delayDays`: today - DATE(scheduled_at) (0이면 정확히 오늘)
 - `preview`: 각 평가 시 다음 복습까지의 일수. 클라이언트가 버튼 위에 미리보기 표시
 - 응답에는 `back`도 포함되어 클라이언트에서 답 공개 시 즉시 표시 (추가 API 호출 없음)
+- **ORDERING 카드**도 같은 큐에 섞여 온다(`type: "ORDERING"`, `items` 포함, `back: null`). 클라이언트가 `items`를 셔플해 배열 UI로 표시하고, 사용자가 순서를 맞춘 뒤 **동일한 4등급 평가**로 `7.2`를 호출한다. 평가 API는 카드 종류를 구분하지 않는다.
 
 ### 7.2 복습 평가 → 다음 복습 생성
 
@@ -572,7 +618,10 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
 | 노트 `content` | Tiptap doc JSON, 직렬화 크기 1MB 이하 |
 | 노트 `parentId` | 자기 자신/자손으로 이동 불가 (사이클 방지). 같은 자료 내 노트만 |
 | 노트 삭제 | 서브트리 cascade (자손 전부 삭제) |
-| 카드 `front` / `back` | 각 1~1000자, 비어있지 않음. 줄바꿈 허용 |
+| 카드 `type` | BASIC / ORDERING (생략 시 BASIC) |
+| 카드 `front` | 1~1000자, 비어있지 않음. 줄바꿈 허용 (ORDERING=지시문) |
+| 카드 `back` | **BASIC만 필수**, 1~1000자. ORDERING이면 NULL 저장 |
+| 카드 `items` | **ORDERING만 필수** — **3~7개**, 각 `text` 1~1000자, `id`(문자열) 카드 내 유일. 배열 순서=정답 순서 |
 | `rating` | 4값 중 하나만 |
 | 자료/카드 삭제 | 소프트 삭제 안 함. 물리 삭제 + cascade |
 | 동시성 | 복습 평가는 멱등성 보장: 이미 COMPLETED 면 `409 SP-ERR-003` |

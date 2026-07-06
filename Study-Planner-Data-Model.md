@@ -1,8 +1,9 @@
-# 데이터 모델링: Study Planner (v2.2)
+# 데이터 모델링: Study Planner (v2.3)
 
 > **범위**: 4개 테이블 (`study_material`, `note`, `flashcard`, `review_schedule`).
 > 카테고리, 목표, 단원(study_unit) 등은 범위 외.
 > **v2.1**: 노트를 Notion 스타일 트리(nested)로 확장. **v2.2**: 트리를 인라인 하위 페이지 방식으로 구현 (테이블 스키마 변경 없음, content 안 childPage 노드 추가).
+> **v2.3**: 플래시카드에 카드 종류(`type`)를 도입 — 기존 앞/뒷면 카드(`BASIC`)에 더해 **순서 카드(`ORDERING`)** 신설. `flashcard`에 `type`/`items`(JSON) 추가, `back` NULL 허용. `review_schedule`(SM-2)은 `flashcard_id`만 참조하므로 **복습 사이클은 카드 종류와 무관하게 그대로 재사용**(변경 없음).
 
 ## 1. ERD
 
@@ -70,20 +71,42 @@
 
 ### 2.3 `flashcard`
 
-플래시카드 (앞/뒷면).
+플래시카드. **v2.3부터 카드 종류(`type`)를 가진다** — `BASIC`(앞/뒷면) / `ORDERING`(순서 카드).
 
 | 컬럼 | 타입 | 제약조건 | 설명 |
 |------|------|---------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 기본키 |
 | member_id | BIGINT | FK → member, NOT NULL | 소유자 (비정규화) |
 | material_id | BIGINT | FK → study_material, NOT NULL, ON DELETE CASCADE | 소속 자료 |
-| front | VARCHAR(1000) | NOT NULL | 카드 앞면 (질문). 줄바꿈 허용 |
-| back | VARCHAR(1000) | NOT NULL | 카드 뒷면 (답). 줄바꿈 허용 |
+| **type** | VARCHAR(10) | NOT NULL, DEFAULT 'BASIC' | **(v2.3 신규)** BASIC / ORDERING |
+| front | VARCHAR(1000) | NOT NULL | 카드 앞면. BASIC=질문, **ORDERING=지시문(prompt)**. 줄바꿈 허용 |
+| back | VARCHAR(1000) | **NULL** | 카드 뒷면(답). **BASIC만 사용**. ORDERING은 NULL. (**v2.3: NOT NULL → NULL 완화**) |
+| **items** | JSON | NULL | **(v2.3 신규)** ORDERING 항목 배열. **항상 정답 순서**로 저장(index 0 = 1단계). BASIC은 NULL |
 | created_at | DATETIME | NOT NULL | 생성일시 |
 | updated_at | DATETIME | NOT NULL | 수정일시 |
 
 - 인덱스: `(material_id, id)` — 카드 목록 조회 (생성순, 안정 정렬)
 - v2에는 `sort_order`, `tag`, `deck`, `cloze` 등 도입하지 않음
+
+#### `items` JSON 형식 (ORDERING 전용)
+
+```json
+[
+  { "id": "it_a1", "text": "apiserver 인증/인가" },
+  { "id": "it_b2", "text": "etcd 저장" },
+  { "id": "it_c3", "text": "controller 감지" },
+  { "id": "it_d4", "text": "scheduler 노드 선택" },
+  { "id": "it_e5", "text": "kubelet 파드 생성" }
+]
+```
+
+- **배열 순서 = 정답 순서.** 정답을 별도 필드로 저장하지 않는다 — 순서 자체에 정답이 인코딩됨. 화면에 보여줄 때만 셔플한다.
+- 각 항목은 `{ id, text }`. **`id`는 드래그 재정렬 시 각 항목을 추적할 안정 키**(문자열, 카드 내 유일). text를 키로 쓰면 중복·재배열 시 꼬이므로 반드시 별도 id를 둔다.
+- **`id` 생성 주체는 FE** — 항목 생성 시 FE가 부여(예: nanoid). BE는 저장 시 구조/유일성만 검증한다.
+- 저장 형식: MySQL `JSON` 타입 (`note.content`와 동일 패턴 — `@Column(columnDefinition = "JSON") String`).
+- **제약(서버 검증, 위반 시 `400 SP-ERR-002`)**:
+  - `type = ORDERING`: `items` **3~7개**, 각 `text` 1~1000자, `id` 카드 내 유일, `back`은 무시(NULL 저장)
+  - `type = BASIC`: `back` 필수(1~1000자), `items`는 무시(NULL 저장)
 
 ### 2.4 `review_schedule`
 
@@ -215,3 +238,17 @@ HARD/GOOD/EASY     → scheduled_at = (today + interval_days) 04:00   (일 단�
 > 기존 데이터가 적고 구조가 단순해 ALTER로 무손실 전환 가능. drop 불필요.
 
 향후 카테고리·목표·태그 등은 신규 마이그레이션으로 점진 도입.
+
+### 6.3 v2.2 → v2.3 순서 카드 (신규)
+
+`flashcard`에 카드 종류를 도입하는 ALTER 마이그레이션. 신규 changeset **`033-add-flashcard-type-items.yaml`** (현재 마지막이 `032-create-monthly-goal`).
+
+1. 컬럼 추가:
+   - `type VARCHAR(10) NOT NULL DEFAULT 'BASIC'`
+   - `items JSON NULL` (`columnDefinition = "JSON"` — `note.content` 패턴)
+2. `back` 제약 완화: `NOT NULL → NULL` (ORDERING은 back 미사용)
+3. 기존 카드는 전부 `type = 'BASIC'`(DEFAULT), `items = NULL`, `back` 유지 — **데이터 손실 없음**
+
+> - `back`을 NULL 허용으로 바꾸면 기존 BASIC 카드는 값이 그대로라 영향 없다. BASIC의 `back` 필수는 **애플리케이션 레이어(Bean Validation)** 에서 강제한다(DB 컬럼은 NULL 허용).
+> - `review_schedule`은 **변경 없음** — `flashcard_id`만 참조하므로 순서 카드도 기존 첫 복습 자동 생성·SM-2 사이클을 그대로 탄다.
+> - Liquibase 관례(`columnExists`/`tableExists` 가드, author `wcorn`)는 [DB 마이그레이션](DB-Migration)을 따른다.
