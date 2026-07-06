@@ -1,9 +1,10 @@
-# 데이터 모델링: Study Planner (v2.3)
+# 데이터 모델링: Study Planner (v2.4)
 
 > **범위**: 4개 테이블 (`study_material`, `note`, `flashcard`, `review_schedule`).
 > 카테고리, 목표, 단원(study_unit) 등은 범위 외.
 > **v2.1**: 노트를 Notion 스타일 트리(nested)로 확장. **v2.2**: 트리를 인라인 하위 페이지 방식으로 구현 (테이블 스키마 변경 없음, content 안 childPage 노드 추가).
 > **v2.3**: 플래시카드에 카드 종류(`type`)를 도입 — 기존 앞/뒷면 카드(`BASIC`)에 더해 **순서 카드(`ORDERING`)** 신설. `flashcard`에 `type`/`items`(JSON) 추가, `back` NULL 허용. `review_schedule`(SM-2)은 `flashcard_id`만 참조하므로 **복습 사이클은 카드 종류와 무관하게 그대로 재사용**(변경 없음).
+> **v2.4**: **양방향 카드(짝 카드)** 도입 — 카드 추가 시 "양방향" 옵션을 켜면 `(front→back)`·`(back→front)` **독립 카드 2개**가 서로 다른 주기로 생성된다. `flashcard`에 `sibling_group_id`(짝 공유 키) 추가. 스케줄러에 **sibling burying**(짝은 같은 날 안 나오게 다른 날로 분산 — 리스케줄형)을 넣어 양방향의 장점은 살리고 되뱉기(regurgitation) 문제를 없앤다.
 
 ## 1. ERD
 
@@ -82,11 +83,20 @@
 | front | VARCHAR(1000) | NOT NULL | 카드 앞면. BASIC=질문, **ORDERING=지시문(prompt)**. 줄바꿈 허용 |
 | back | VARCHAR(1000) | **NULL** | 카드 뒷면(답). **BASIC만 사용**. ORDERING은 NULL. (**v2.3: NOT NULL → NULL 완화**) |
 | **items** | JSON | NULL | **(v2.3 신규)** ORDERING 항목 배열. **항상 정답 순서**로 저장(index 0 = 1단계). BASIC은 NULL |
+| **sibling_group_id** | BIGINT | NULL | **(v2.4 신규)** 양방향 짝이 공유하는 그룹 키. 단독 카드는 NULL. 짝의 두 카드는 같은 값 |
 | created_at | DATETIME | NOT NULL | 생성일시 |
 | updated_at | DATETIME | NOT NULL | 수정일시 |
 
 - 인덱스: `(material_id, id)` — 카드 목록 조회 (생성순, 안정 정렬)
+- 인덱스: `(sibling_group_id)` — **(v2.4)** 짝 카드 조회 (burying 시 형제 탐색)
 - v2에는 `sort_order`, `tag`, `deck`, `cloze` 등 도입하지 않음
+
+#### 양방향 짝 카드 (`sibling_group_id`, v2.4)
+
+- **BASIC 카드만 대상.** ORDERING은 역방향 개념이 없어 제외.
+- 카드 추가 시 "양방향" 옵션을 켜면 두 행을 만든다: `A(front→back)`, `B(back→front)`. 둘은 같은 `sibling_group_id`를 갖는다(값은 첫 카드 id 등 짝 내 공유되는 임의 키).
+- **생성 후 두 카드는 완전히 독립** — 편집/삭제/복습 사이클이 서로 무관하다(편집 동기화 없음). `sibling_group_id`는 오직 **burying(형제 분산)** 용도로만 쓰인다.
+- 한쪽을 삭제하면 다른 쪽은 단독 카드로 남는다(`sibling_group_id`는 그대로 둬도 무방 — 형제가 없으면 burying이 발동하지 않음).
 
 #### `items` JSON 형식 (ORDERING 전용)
 
@@ -189,6 +199,26 @@ HARD/GOOD/EASY     → scheduled_at = (today + interval_days) 04:00   (일 단�
 - 복습한 시각과 무관하게 다중일 due는 항상 해당 날짜 04:00 (Anki의 "next day starts at" = 4AM과 동일). "오후 1시에 했으면 6일 후 오후 1시"가 아니라 6일 후 날짜의 04:00.
 - 시각 정밀도가 의미 있는 곳은 당일 짧은 재복습(AGAIN)뿐이라 거기에만 분 단위를 적용한다.
 
+### 4.6 Sibling Burying (양방향 짝 분산, v2.4)
+
+짝 카드(같은 `sibling_group_id`)가 **같은 날 함께 나오지 않도록** 스케줄러가 분산한다. 목적: 양방향 학습의 장점(양쪽 다 연습)은 살리고, "방금 본 답을 곧바로 되뱉는" 문제를 없앤다.
+
+**두 지점에서 발동한다 (리스케줄형 — `scheduled_at`을 실제로 이동):**
+
+1. **생성 시 첫 복습 엇갈림**
+   - `A(front→back)` 첫 복습 = `(today+1) 04:00` (기존 규칙)
+   - `B(back→front)` 첫 복습 = `(today+2) 04:00` (**+1일 추가 오프셋**)
+   - `interval_days`는 둘 다 SM-2 base(1)로 기록. `scheduled_at`만 하루 밀어 분리한다.
+
+2. **복습 완료 시 형제 bury**
+   - 카드 A의 복습을 완료(`POST /reviews/{id}/complete`)할 때, **현재 due 상태(`scheduled_at <= now AND PENDING`)인 형제의 review**를 찾아 `scheduled_at`을 **다음날 04:00**으로 민다.
+   - 즉 "오늘 A를 했으면, 오늘 같이 due이던 B는 내일로." 완료 응답에 밀린 형제 review id(`buriedReviewIds`)를 실어 FE가 현재 세션 큐에서 즉시 제거한다.
+   - **SM-2 간격은 건드리지 않는다** — due 날짜만 하루 지연. 형제 자신이 실제 평가될 때 SM-2가 정상 계산된다.
+
+> **왜 리스케줄형인가**: orino의 오늘 복습·캘린더·due 카운트는 전부 `scheduled_at` 단일 진실 위에 있다. 숨김필터형(scheduled_at은 그대로 두고 오늘 큐에서만 숨김)은 "캘린더엔 오늘인데 큐엔 없음" 불일치를 낳는다. 리스케줄형은 `scheduled_at`을 실제로 옮겨 모든 화면이 일관된다.
+>
+> **한계(의도된 단순화)**: 미래 시점의 충돌을 선제적으로 피하지는 않는다(형제의 다음 회차가 우연히 같은 날 잡히는 경우). 그 날이 오면 "완료 시 bury"가 런타임에 다시 분산하므로 장기적으로도 겹치지 않는다. Anki의 bury와 동일한 접근.
+
 ## 5. v2에서 도입하지 않은 항목
 
 다음 항목은 **테이블/컬럼 수준에서 도입하지 않는다**. 차기 이후 도입 시 마이그레이션으로 추가:
@@ -252,3 +282,14 @@ HARD/GOOD/EASY     → scheduled_at = (today + interval_days) 04:00   (일 단�
 > - `back`을 NULL 허용으로 바꾸면 기존 BASIC 카드는 값이 그대로라 영향 없다. BASIC의 `back` 필수는 **애플리케이션 레이어(Bean Validation)** 에서 강제한다(DB 컬럼은 NULL 허용).
 > - `review_schedule`은 **변경 없음** — `flashcard_id`만 참조하므로 순서 카드도 기존 첫 복습 자동 생성·SM-2 사이클을 그대로 탄다.
 > - Liquibase 관례(`columnExists`/`tableExists` 가드, author `wcorn`)는 [DB 마이그레이션](DB-Migration)을 따른다.
+
+### 6.4 v2.3 → v2.4 양방향 짝 카드 (신규)
+
+`flashcard`에 짝 그룹 키를 더하는 ALTER 마이그레이션. 신규 changeset **`034-add-flashcard-sibling-group.yaml`** (v2.3의 `033` 다음).
+
+1. 컬럼 추가: `sibling_group_id BIGINT NULL`
+2. 인덱스 추가: `(sibling_group_id)` — burying 시 형제 탐색
+3. 기존 카드는 전부 `sibling_group_id = NULL`(단독) — **데이터 손실 없음**
+
+> - `review_schedule`은 **변경 없음**. burying은 기존 `scheduled_at`을 이동하는 것뿐이라 스키마 변경이 필요 없다.
+> - `sibling_group_id`에 FK를 걸지 않는다(그룹 키일 뿐 특정 행을 가리키지 않음). 무결성은 애플리케이션에서 관리.

@@ -1,9 +1,10 @@
-# API 설계: Study Planner (v2.3)
+# API 설계: Study Planner (v2.4)
 
 > **범위**: 학습 자료 CRUD + 노트(Notion 인라인 하위 페이지) + 플래시카드 CRUD + 복습 사이클 + 복습 캘린더.
 > 카테고리, 목표, 알림 등은 범위 외.
 > **v2.1**: 노트 단건(1:1) → 트리 CRUD. **v2.2**: 인라인 하위 페이지 방식 — **API 엔드포인트는 v2.1 그대로**, 본문 content 안 childPage 노드로 트리 표현.
 > **v2.3**: 순서 카드 도입 — **엔드포인트 추가 없음**. 카드 생성/수정/조회 페이로드에 `type`(BASIC/ORDERING)·`items`(JSON)를 추가하고 `back`을 nullable로 확장. 복습 평가(`/reviews/{id}/complete`)는 그대로.
+> **v2.4**: 양방향 짝 카드 — **엔드포인트 추가 없음**. 카드 생성 요청에 `bidirectional` 옵션(BASIC 전용) 추가 시 정·역방향 **카드 2개**를 생성해 응답한다. 카드 응답에 `siblingGroupId` 추가. 복습 완료 응답에 sibling burying으로 밀린 `buriedReviewIds` 추가.
 
 Base URL: `/api`
 
@@ -339,6 +340,7 @@ GET /api/planner/materials/{materialId}/flashcards
         "front": "정적 팩토리 메서드의 장점 4가지는?",
         "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
         "items": null,
+        "siblingGroupId": null,
         "nextReview": {
           "id": 95,
           "scheduledAt": "2026-05-23T04:00:00",
@@ -375,6 +377,7 @@ GET /api/planner/materials/{materialId}/flashcards
 - 정렬: 생성순 (`id` ASC)
 - `type`: `BASIC` | `ORDERING`. `BASIC`이면 `items = null`, `ORDERING`이면 `back = null`
 - `items`(ORDERING): **항상 정답 순서**(index 0 = 1단계). 각 항목 `{ id, text }`. FE가 복습 시 셔플해서 표시
+- `siblingGroupId`(v2.4): 양방향 짝이 공유하는 키. 단독 카드는 `null`. 같은 값이면 서로 짝 카드
 - `nextReview`: 가장 가까운 PENDING review (없으면 `null` — 모든 회차 완료된 카드는 v2 시점엔 발생 안 함). 카드 종류와 무관하게 동일
 
 ### 6.2 카드 생성 → 첫 복습 자동 생성
@@ -407,7 +410,35 @@ POST /api/planner/materials/{materialId}/flashcards
 
 > `type` 생략 시 `BASIC`으로 간주(하위 호환).
 
-**Response 201**: 생성된 `flashcard`(6.1의 카드 객체 형식 — `type`/`items` 포함) + `firstReview`(카드 종류 무관 동일).
+**양방향 카드** (`bidirectional: true`, **BASIC 전용**) — 정·역방향 카드 2개를 한 번에 생성:
+```
+POST /api/planner/materials/{materialId}/flashcards
+{
+  "type": "BASIC",
+  "front": "쿠버네티스의 정의",
+  "back": "컨테이너화된 애플리케이션의 배포·확장·운영을 선언적으로 자동화하는 오케스트레이션 시스템",
+  "bidirectional": true
+}
+```
+- `A(front→back)`와 `B(back→front)` 두 카드를 같은 `siblingGroupId`로 생성한다.
+- **첫 복습 엇갈림**: A는 `(today+1) 04:00`, B는 `(today+2) 04:00` (sibling burying — [Data-Model §4.6](https://github.com/wcorn/orino/wiki/Study-Planner-Data-Model)).
+- 생성 후 두 카드는 **독립**(편집 동기화 없음). `bidirectional`은 생성 시 동작일 뿐 저장 필드가 아니다.
+
+**Response 201**: 생성된 `flashcard`(6.1의 카드 객체 형식 — `type`/`items`/`siblingGroupId` 포함) + `firstReview`(카드 종류 무관 동일). **`bidirectional: true`면 짝 카드를 `sibling`에 담아 함께 반환**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "flashcard": { "id": 20, "type": "BASIC", "front": "쿠버네티스의 정의", "back": "...", "items": null, "siblingGroupId": 20, "createdAt": "..." },
+    "firstReview": { "id": 100, "flashcardId": 20, "sequence": 1, "scheduledAt": "2026-07-07T04:00:00", "intervalDays": 1, "easeFactor": 2.50, "status": "PENDING" },
+    "sibling": {
+      "flashcard": { "id": 21, "type": "BASIC", "front": "컨테이너화된 ... 오케스트레이션 시스템", "back": "쿠버네티스의 정의", "items": null, "siblingGroupId": 20, "createdAt": "..." },
+      "firstReview": { "id": 101, "flashcardId": 21, "sequence": 1, "scheduledAt": "2026-07-08T04:00:00", "intervalDays": 1, "easeFactor": 2.50, "status": "PENDING" }
+    }
+  }
+}
+```
+> 단방향(기본)일 때 `sibling`은 생략(또는 `null`). 아래는 단방향 응답 예시.
 ```json
 {
   "code": "SUCCESS",
@@ -416,7 +447,7 @@ POST /api/planner/materials/{materialId}/flashcards
       "id": 11, "materialId": 1, "type": "BASIC",
       "front": "정적 팩토리 메서드의 장점 4가지는?",
       "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
-      "items": null,
+      "items": null, "siblingGroupId": null,
       "createdAt": "2026-05-17T10:30:00"
     },
     "firstReview": {
@@ -433,6 +464,7 @@ POST /api/planner/materials/{materialId}/flashcards
 - `front`: 필수, 1~1000자 (줄바꿈 허용) — ORDERING에선 지시문
 - `back`: **BASIC일 때만 필수**, 1~1000자. ORDERING이면 무시(NULL 저장)
 - `items`: **ORDERING일 때만 필수** — **3~7개**, 각 `text` 1~1000자, `id`(문자열) 카드 내 유일. BASIC이면 무시(NULL 저장)
+- `bidirectional`(v2.4): 선택 boolean, 기본 false. **BASIC + `back` 존재일 때만 허용.** ORDERING이면 `400`
 
 ### 6.3 카드 수정
 
@@ -489,6 +521,7 @@ GET /api/planner/reviews/today
           "front": "정적 팩토리 메서드의 장점 4가지는?",
           "back": "이름을 가질 수 있다 / 인스턴스 통제 / 반환 타입 다형성 / 매번 새 인스턴스 X",
           "items": null,
+          "siblingGroupId": null,
           "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
         },
         "preview": {
@@ -541,12 +574,14 @@ POST /api/planner/reviews/{id}/complete
       "intervalDays": 6,
       "easeFactor": 2.50,
       "status": "PENDING"
-    }
+    },
+    "buriedReviewIds": [131]
   }
 }
 ```
 
-다음 due 시각: AGAIN은 `now + 10분`(분 단위 당일 재복습), 그 외는 `(today + intervalDays) 04:00`(롤오버). 산정식은 [Data-Model §4](Study-Planner-Data-Model#4-sm-2-파라미터--datetime-하이브리드-스케줄링), 놓친 복습 정책은 [Architecture §4.4](Study-Planner-Architecture#44-놓친-복습) 참조.
+- 다음 due 시각: AGAIN은 `now + 10분`(분 단위 당일 재복습), 그 외는 `(today + intervalDays) 04:00`(롤오버). 산정식은 [Data-Model §4](Study-Planner-Data-Model#4-sm-2-파라미터--datetime-하이브리드-스케줄링), 놓친 복습 정책은 [Architecture §4.4](Study-Planner-Architecture#44-놓친-복습) 참조.
+- **`buriedReviewIds`(v2.4)**: 이번 완료로 sibling burying이 발동해 **다음날로 밀린 형제 review id 배열**. 짝 카드가 없거나 형제가 오늘 due가 아니면 빈 배열. FE는 이 id들을 현재 세션 복습 큐에서 제거한다(오늘 안 나오게). 상세는 [Data-Model §4.6](https://github.com/wcorn/orino/wiki/Study-Planner-Data-Model).
 
 ### 7.3 복습 캘린더 조회
 
@@ -622,6 +657,7 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
 | 카드 `front` | 1~1000자, 비어있지 않음. 줄바꿈 허용 (ORDERING=지시문) |
 | 카드 `back` | **BASIC만 필수**, 1~1000자. ORDERING이면 NULL 저장 |
 | 카드 `items` | **ORDERING만 필수** — **3~7개**, 각 `text` 1~1000자, `id`(문자열) 카드 내 유일. 배열 순서=정답 순서 |
+| 카드 `bidirectional` | 선택 boolean(기본 false). **BASIC + back 존재일 때만 허용**. true면 정·역방향 카드 2개 생성 |
 | `rating` | 4값 중 하나만 |
 | 자료/카드 삭제 | 소프트 삭제 안 함. 물리 삭제 + cascade |
 | 동시성 | 복습 평가는 멱등성 보장: 이미 COMPLETED 면 `409 SP-ERR-003` |
