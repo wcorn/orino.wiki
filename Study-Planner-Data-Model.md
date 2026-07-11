@@ -1,10 +1,11 @@
-# 데이터 모델링: Study Planner (v2.4)
+# 데이터 모델링: Study Planner (v2.5)
 
 > **범위**: 4개 테이블 (`study_material`, `note`, `flashcard`, `review_schedule`).
 > 카테고리, 목표, 단원(study_unit) 등은 범위 외.
 > **v2.1**: 노트를 Notion 스타일 트리(nested)로 확장. **v2.2**: 트리를 인라인 하위 페이지 방식으로 구현 (테이블 스키마 변경 없음, content 안 childPage 노드 추가).
 > **v2.3**: 플래시카드에 카드 종류(`type`)를 도입 — 기존 앞/뒷면 카드(`BASIC`)에 더해 **순서 카드(`ORDERING`)** 신설. `flashcard`에 `type`/`items`(JSON) 추가, `back` NULL 허용. `review_schedule`(SM-2)은 `flashcard_id`만 참조하므로 **복습 사이클은 카드 종류와 무관하게 그대로 재사용**(변경 없음).
 > **v2.4**: **양방향 카드(짝 카드)** 도입 — 카드 추가 시 "양방향" 옵션을 켜면 `(front→back)`·`(back→front)` **독립 카드 2개**가 서로 다른 주기로 생성된다. `flashcard`에 `sibling_group_id`(짝 공유 키) 추가. 스케줄러에 **sibling burying**(짝은 같은 날 안 나오게 다른 날로 분산 — 리스케줄형)을 넣어 양방향의 장점은 살리고 되뱉기(regurgitation) 문제를 없앤다.
+> **v2.5**: **복습 허브**("오늘 복습" → "복습") — 현황 집계 + 앞으로·완료 목록 조회를 위한 **조회 API만 추가**하고 복습 로직·평가는 그대로 둔다. **테이블/컬럼 변경 없음.** 완료 목록을 `completed_at` 내림차순으로 커서 페이지네이션하기 위한 **인덱스 `(member_id, status, completed_at)`만 추가**한다(인덱스 전용 마이그레이션). 상세 결정은 [Open Items §0-D](Study-Planner-Open-Items).
 
 ## 1. ERD
 
@@ -138,8 +139,9 @@
 | created_at | DATETIME | NOT NULL | 생성일시 |
 | updated_at | DATETIME | NOT NULL | 수정일시 |
 
-- 인덱스: `(member_id, scheduled_at, status)` — 오늘 복습 조회 (`scheduled_at <= now AND PENDING`)
+- 인덱스: `(member_id, scheduled_at, status)` — 오늘 복습 / 앞으로 목록 조회 (`scheduled_at <= now AND PENDING`, 그리고 전 PENDING을 `scheduled_at` 순으로 커서 페이징)
 - 인덱스: `(flashcard_id, sequence)` — 카드별 복습 이력
+- **인덱스 `(member_id, status, completed_at)`** — **(v2.5)** 완료 목록을 `completed_at` DESC로 커서 페이지네이션 ([Open Items §0D.5](Study-Planner-Open-Items))
 - 캘린더/오늘 목록은 `DATE(scheduled_at)` 기준으로 날짜 그룹핑한다 (화면은 날짜 단위 유지)
 
 ## 3. 상태 전이
@@ -293,3 +295,12 @@ HARD/GOOD/EASY     → scheduled_at = (today + interval_days) 04:00   (일 단�
 
 > - `review_schedule`은 **변경 없음**. burying은 기존 `scheduled_at`을 이동하는 것뿐이라 스키마 변경이 필요 없다.
 > - `sibling_group_id`에 FK를 걸지 않는다(그룹 키일 뿐 특정 행을 가리키지 않음). 무결성은 애플리케이션에서 관리.
+
+### 6.5 v2.4 → v2.5 복습 허브 (신규)
+
+**테이블/컬럼 변경 없음.** 복습 허브는 전부 조회(집계·목록)라 스키마를 바꾸지 않는다. 완료 목록 커서 페이지네이션(`completed_at` DESC)만 인덱스가 필요하다. 신규 changeset **`035-add-review-schedule-completed-index.yaml`** (v2.4의 `034` 다음):
+
+1. 인덱스 추가: `(member_id, status, completed_at)` — 완료 목록 조회 (`status = COMPLETED AND member_id = ?` → `completed_at` DESC keyset)
+
+> - 요약 집계(지금/밀림/앞으로/오늘 완료)와 앞으로 목록은 기존 인덱스 `(member_id, scheduled_at, status)`로 커버된다.
+> - 컬럼 추가/변경/삭제가 없어 **데이터 손실·기존 기능 영향 없음**. Liquibase 관례(`indexExists` 가드, author `wcorn`)는 [DB 마이그레이션](DB-Migration)을 따른다.

@@ -1,7 +1,16 @@
-# 시스템 아키텍처: Study Planner (v2.2)
+# 시스템 아키텍처: Study Planner (v2.5)
 
-> **범위**: 학습 자료 + Tiptap 노트(Notion 인라인 하위 페이지) + 플래시카드(1:N) + SM-2 카드별 복습 사이클 + 복습 캘린더. 자동 스케줄링, 배치 서비스는 범위 외.
-> **변경 이력**: v2.1 노트 단건 → 트리. **v2.2 트리를 Notion 인라인 하위 페이지 방식으로 구현** (본문 `/페이지`로 하위 노트 생성, content 안 childPage 블록). BE(parent_id 트리 + note CRUD)는 v2.1 그대로, FE만 인라인 모델로.
+> **범위**: 학습 자료 + Tiptap 노트(Notion 인라인 하위 페이지) + 플래시카드(1:N) + SM-2 카드별 복습 사이클 + **복습 허브** + 복습 캘린더. 자동 스케줄링, 배치 서비스는 범위 외.
+> **변경 이력**: v2.1 노트 단건 → 트리. **v2.2 트리를 Notion 인라인 하위 페이지 방식으로 구현** (본문 `/페이지`로 하위 노트 생성, content 안 childPage 블록). BE(parent_id 트리 + note CRUD)는 v2.1 그대로, FE만 인라인 모델로. v2.3 순서 카드(`type`/`items`), v2.4 양방향 짝 카드(`sibling_group_id` + burying). **v2.5 복습 허브** — "오늘 복습"을 현황 집계 + 앞으로·완료 목록 조회로 확장. 조회 전용(요약 집계 + 커서 페이지네이션 2종) 추가이며 복습 로직·평가·스키마는 그대로.
+
+## 0. v2.5 복습 허브 조회 흐름 (읽기 전용)
+
+복습 허브는 **새 동작을 만들지 않고 기존 `review_schedule`을 읽어 보여주는** 층이다([Open Items §0-D](Study-Planner-Open-Items)).
+
+- **`ReviewQueryService`에 조회 3종 추가** — 현황 집계(`summary`) + 앞으로 목록(`upcoming`) + 완료 목록(`completed`). 평가/스케줄링(`ReviewCompletionService`, SM-2)은 무변경.
+- **집계(`summary`)**: `count(...)`로 지금 due / 밀림 / 전 PENDING / 오늘 완료를 세고, 자료별 due·밀림·다음 라벨을 묶어 반환. 목록 길이가 아닌 **총계**라 별도 count 쿼리로 계산.
+- **목록(`upcoming`/`completed`)**: **커서(keyset) 페이지네이션**. 앞으로 = 전 PENDING을 `(scheduled_at, id)` 오름차순, 완료 = COMPLETED를 `(completed_at, id)` 내림차순. 필터(자료·기간·종류·평가)는 WHERE 조건으로. 인덱스는 [Data-Model §2.4/§6.5](Study-Planner-Data-Model) 참조.
+- **세션 진입**: 허브의 "전체/밀림/자료별 시작"은 기존 `GET /reviews/today`(지금 due)를 받아 **FE가 스코프/자료를 필터**해 세션 큐를 구성한다(세션 BE·burying 무변경, [§0D.3](Study-Planner-Open-Items)).
 
 ## 1. 전체 구조
 

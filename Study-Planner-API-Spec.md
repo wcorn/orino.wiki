@@ -1,10 +1,11 @@
-# API 설계: Study Planner (v2.4)
+# API 설계: Study Planner (v2.5)
 
 > **범위**: 학습 자료 CRUD + 노트(Notion 인라인 하위 페이지) + 플래시카드 CRUD + 복습 사이클 + 복습 캘린더.
 > 카테고리, 목표, 알림 등은 범위 외.
 > **v2.1**: 노트 단건(1:1) → 트리 CRUD. **v2.2**: 인라인 하위 페이지 방식 — **API 엔드포인트는 v2.1 그대로**, 본문 content 안 childPage 노드로 트리 표현.
 > **v2.3**: 순서 카드 도입 — **엔드포인트 추가 없음**. 카드 생성/수정/조회 페이로드에 `type`(BASIC/ORDERING)·`items`(JSON)를 추가하고 `back`을 nullable로 확장. 복습 평가(`/reviews/{id}/complete`)는 그대로.
 > **v2.4**: 양방향 짝 카드 — **엔드포인트 추가 없음**. 카드 생성 요청에 `bidirectional` 옵션(BASIC 전용) 추가 시 정·역방향 **카드 2개**를 생성해 응답한다. 카드 응답에 `siblingGroupId` 추가. 복습 완료 응답에 sibling burying으로 밀린 `buriedReviewIds` 추가.
+> **v2.5**: 복습 허브("오늘 복습" → "복습") — **조회 API 3종 추가**(`GET /reviews/summary` 현황 집계 + `GET /reviews/upcoming` 앞으로 목록 + `GET /reviews/completed` 완료 목록). 앞으로·완료는 **커서(keyset) 페이지네이션 + 무한 스크롤**. 세션(카드 넘기기)은 기존 `GET /reviews/today`를 그대로 쓰고 스코프(전체/밀림/자료별)는 클라이언트 필터. **복습 로직·평가·스키마 변경 없음.** 결정은 [Open Items §0-D](Study-Planner-Open-Items).
 
 Base URL: `/api`
 
@@ -42,7 +43,10 @@ Base URL: `/api`
 | POST   | `/api/planner/materials/{id}/flashcards` | 카드 생성 + 첫 복습 자동 생성 |
 | PATCH  | `/api/planner/flashcards/{id}` | 카드 수정 (type/front/back/items) |
 | DELETE | `/api/planner/flashcards/{id}` | 카드 삭제 (cascade) |
-| GET    | `/api/planner/reviews/today` | 오늘 + 밀린 복습 조회 |
+| GET    | `/api/planner/reviews/today` | 오늘 + 밀린 복습 조회 (세션 큐) |
+| GET    | `/api/planner/reviews/summary` | **(v2.5)** 복습 허브 현황 집계 (지금/밀림/앞으로/오늘 완료 + 자료별) |
+| GET    | `/api/planner/reviews/upcoming` | **(v2.5)** 앞으로의 복습 목록 (전 PENDING, 필터 + 커서 페이징) |
+| GET    | `/api/planner/reviews/completed` | **(v2.5)** 완료된 복습 목록 (필터 + 커서 페이징) |
 | GET    | `/api/planner/reviews/calendar` | 기간(월) 복습 일정 조회 (캘린더) |
 | POST   | `/api/planner/reviews/{id}/complete` | 복습 평가 → 다음 복습 자동 생성 |
 
@@ -640,6 +644,174 @@ GET /api/planner/reviews/calendar?from=2026-04-27&to=2026-06-07
 - 모든 항목은 `DATE(scheduledAt)` 칸에 배치 (완료 항목도 원래 예정일 칸에)
 - 날짜별 그룹핑/카운트는 FE에서 계산 (단일 사용자, 월 데이터 적음)
 - 정렬: scheduledAt ASC, id ASC
+
+### 7.4 복습 허브 현황 집계 (v2.5)
+
+```
+GET /api/planner/reviews/summary
+```
+
+복습 허브 좌 레일의 요약 수치와 자료별 현황. **모두 서버 집계 값**(무한 스크롤 목록 슬라이스 길이와 무관한 총계 — [Open Items §0D.4](Study-Planner-Open-Items)).
+
+**Response 200**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "today": "2026-07-11",
+    "counts": {
+      "now": 18,
+      "overdue": 5,
+      "upcoming": 37,
+      "doneToday": 9
+    },
+    "estimatedMinutes": 12,
+    "materials": [
+      { "id": 1, "name": "이펙티브 자바",   "due": 6, "overdue": 2, "nextLabel": "지금" },
+      { "id": 2, "name": "알고리즘 문제풀이", "due": 5, "overdue": 3, "nextLabel": "지금" },
+      { "id": 5, "name": "SQL 튜닝",         "due": 0, "overdue": 0, "nextLabel": "내일 07/12" }
+    ]
+  }
+}
+```
+
+- `counts.now`: `PENDING AND scheduled_at <= now` (지금 할 것). **전체 복습 시작 대상 = 이 수.**
+- `counts.overdue`: `PENDING AND DATE(scheduled_at) < today` (밀림). `now`의 부분집합.
+- `counts.upcoming`: `PENDING` 전체 (지금 due + 오늘 남음 + 미래). 앞으로 탭 총계.
+- `counts.doneToday`: `COMPLETED AND DATE(completed_at) = today` (오늘 완료). 완료 목록은 최근 전체지만 이 수치는 오늘만 ([§0D.8](Study-Planner-Open-Items)).
+- `estimatedMinutes`: `now` 카드 수 기반 예상 소요(대략치, 카드당 상수). FE "약 N분" 표기.
+- `materials[]`: 자료별 오늘 due 수(`due`) · 밀림 수(`overdue`) · 다음 복습 라벨(`nextLabel`). 행 클릭 시 그 자료로 세션 진입(due 0이면 no-op). 정렬은 `due` 내림차순 등 구현 재량.
+
+### 7.5 앞으로의 복습 목록 (v2.5)
+
+```
+GET /api/planner/reviews/upcoming?scope=all&materialId=1&when=all&type=all&cursor=&size=20
+```
+
+앞으로 탭 목록. **모든 PENDING 복습**(지금 due 포함)을 `scheduled_at` 오름차순으로 **커서 페이지네이션**([§0D.5·0D.6](Study-Planner-Open-Items)).
+
+**Query** (모두 선택):
+- `scope`: `all`(기본) | `today`(지금+오늘) | `overdue`(밀림만) — 상태 배지가 설정
+- `materialId`: 자료 필터
+- `when`: `all`(기본) | `today` | `3d` | `7d` — 기간 필터(Select). `scope`와 교집합 적용
+- `type`: `all`(기본) | `basic` | `order` | `pair` — 카드 종류. **`pair`는 파생**: `basic`=`BASIC AND siblingGroupId IS NULL`, `order`=`ORDERING`, `pair`=`BASIC AND siblingGroupId IS NOT NULL` ([§0D.7](Study-Planner-Open-Items))
+- `cursor`: 이전 응답의 `nextCursor`. 미전송 시 첫 페이지
+- `size`: 기본 20, 최대 50
+
+**Response 200**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "today": "2026-07-11",
+    "items": [
+      {
+        "id": 501,
+        "scheduledAt": "2026-07-11T02:10:00",
+        "whenKind": "now",
+        "overdue": true,
+        "cardType": "PAIR",
+        "flashcard": {
+          "id": 11,
+          "type": "BASIC",
+          "front": "빌더 패턴을 선택하는 기준은?",
+          "siblingGroupId": 20,
+          "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
+        }
+      },
+      {
+        "id": 502,
+        "scheduledAt": "2026-07-11T09:40:00",
+        "whenKind": "now",
+        "overdue": false,
+        "cardType": "PAIR",
+        "flashcard": {
+          "id": 12, "type": "BASIC", "front": "정적 팩터리 메서드 vs 생성자",
+          "siblingGroupId": 20,
+          "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
+        }
+      },
+      {
+        "id": 510,
+        "scheduledAt": "2026-07-12T04:00:00",
+        "whenKind": "future",
+        "overdue": false,
+        "cardType": "ORDERING",
+        "flashcard": {
+          "id": 40, "type": "ORDERING", "front": "TCP 3-way handshake의 순서",
+          "siblingGroupId": null,
+          "material": { "id": 4, "title": "컴퓨터 네트워크", "type": "BOOK" }
+        }
+      }
+    ],
+    "nextCursor": "eyJzIjoiMjAyNi0wNy0xMlQwNDowMDowMCIsImlkIjo1MTB9",
+    "hasNext": true
+  }
+}
+```
+
+- 정렬: `scheduled_at ASC, id ASC`. 커서는 `(scheduled_at, id)` keyset을 base64 인코딩한 불투명 문자열
+- `whenKind`: `now`(due 또는 임박한 재복습 — FE가 primary 강조) | `today`(오늘 남음) | `future`(내일 이후). 임계값은 구현 세부
+- `overdue`: `DATE(scheduled_at) < today` → FE "밀림" pill
+- `cardType`: 표시용 파생 — `BASIC`(기본) | `ORDERING`(순서) | `PAIR`(양방향). FE 종류 칩
+- **`whenLabel`(지금/10분 후/오늘 20:30/내일 07/12)은 FE가 `scheduledAt`과 현재 시각으로 포맷**한다(서버는 `scheduledAt` + `whenKind`만 제공). `back`/`items`는 목록엔 불필요해 미포함(세션 진입 시 `/today`로 로드)
+- `nextCursor`가 `null`이면 마지막 페이지(`hasNext: false`)
+
+### 7.6 완료된 복습 목록 (v2.5)
+
+```
+GET /api/planner/reviews/completed?materialId=1&grade=GOOD&cursor=&size=20
+```
+
+완료 탭 목록. **최근 완료 전체**(어제 이전 포함)를 `completed_at` 내림차순으로 커서 페이지네이션([§0D.8](Study-Planner-Open-Items)).
+
+**Query** (모두 선택):
+- `materialId`: 자료 필터
+- `grade`: `AGAIN | HARD | GOOD | EASY` — 평가 등급 필터
+- `cursor`: 이전 응답의 `nextCursor`. 미전송 시 첫 페이지
+- `size`: 기본 20, 최대 50
+
+**Response 200**:
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "items": [
+      {
+        "id": 480,
+        "completedAt": "2026-07-11T09:12:00",
+        "rating": "GOOD",
+        "sequence": 3,
+        "cardType": "BASIC",
+        "flashcard": {
+          "id": 9, "type": "BASIC", "front": "제네릭 와일드카드 ? extends T의 의미",
+          "siblingGroupId": null,
+          "material": { "id": 1, "title": "이펙티브 자바", "type": "BOOK" }
+        }
+      },
+      {
+        "id": 465,
+        "completedAt": "2026-07-10T22:10:00",
+        "rating": "HARD",
+        "sequence": 2,
+        "cardType": "BASIC",
+        "flashcard": {
+          "id": 33, "type": "BASIC", "front": "커버링 인덱스란 무엇인가",
+          "siblingGroupId": null,
+          "material": { "id": 5, "title": "SQL 튜닝", "type": "BOOK" }
+        }
+      }
+    ],
+    "nextCursor": "eyJjIjoiMjAyNi0wNy0xMFQyMjoxMDowMCIsImlkIjo0NjV9",
+    "hasNext": true
+  }
+}
+```
+
+- 정렬: `completed_at DESC, id DESC`. 커서는 `(completed_at, id)` keyset. 인덱스 `(member_id, status, completed_at)` 사용 ([Data-Model §6.5](Study-Planner-Data-Model))
+- `rating` → FE Badge variant: `AGAIN → destructive(다시)`, `HARD → warning(어려움)`, `GOOD → success(양호)`, `EASY → info(쉬움)`
+- `completedAt` 시각 라벨(오늘 09:12 / 어제 22:10)은 FE 포맷
+- **오늘 완료 배지 수치**는 이 목록 길이가 아니라 `GET /reviews/summary`의 `counts.doneToday`를 쓴다
 
 ---
 
