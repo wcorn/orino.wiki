@@ -40,6 +40,10 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [코딩 컨벤션](Coding-Convention)
 - [Engineering Log (트러블슈팅·성능 개선)](Engineering-Log)
 
+### 공통 기능 (모듈 횡단)
+
+- [데이터 Import](Data-Import) — 외부 데이터를 노트·메모 에디터로 (v1: 엑셀 → 표). `NoteEditor` 공유로 Study Planner 노트 + Memo 양쪽 적용
+
 ## 모듈 1: 인증
 
 - [시스템 아키텍처](Auth-Architecture)

@@ -144,8 +144,8 @@
 
 **에디터 (우)**:
 - 상단 제목 입력 → `PATCH /notes/:noteId { title }`
-- 본문 Tiptap: `StarterKit` + `TaskList` + `TaskItem` + `Placeholder` + **`ChildPage` 커스텀 노드**
-- `/` 슬래시 커맨드: 최소 `/페이지`만 우선 (다른 블록은 툴바 + 마크다운 단축키)
+- 본문 Tiptap: `StarterKit` + `TaskList` + `TaskItem` + `Placeholder` + **`ChildPage` 커스텀 노드** + **`Table`(Table/Row/Header/Cell — [데이터 Import](Data-Import))**
+- `/` 슬래시 커맨드: 최소 `/페이지`만 우선 (다른 블록은 툴바 + 마크다운 단축키). 툴바에 **[Import]**(엑셀→표) — [데이터 Import](Data-Import)
 - 노트 전환 시 `editor.commands.setContent`로 교체
 
 **자동 저장**:
