@@ -1,0 +1,155 @@
+# 데이터 그리드 블록 (대용량 편집 표)
+
+> **범위**: [데이터 Import](Data-Import)의 후속. **10MB 초과(수만~수십만 셀) 표를 노트에 인라인으로, 편집 가능하게, 성능 유지**로 다루기 위한 구조. 노트 content엔 **경량 참조 노드**만 담고, 표 데이터는 **별도 `dataset` 리소스**에 저장한다. FE는 Tiptap **NodeView** 안에서 **가상화 편집 그리드**(TanStack Table + Virtual)로 렌더한다.
+>
+> **상태**: 설계 (Epic #768). 소형 표는 기존 native Tiptap 표를 그대로 쓰고, **크기 임계치 초과분만** 이 블록으로 간다.
+
+## 1. 왜 (문제)
+
+[Data-Import](Data-Import) v1은 엑셀·CSV를 **native Tiptap 표**로 삽입한다. 이 방식의 한계:
+
+- **성능**: ProseMirror/Tiptap 표는 상태 업데이트마다 재렌더 → 수천 셀부터 입력이 버벅인다(`prosemirror-tables`엔 가상화 없음).
+- **저장/전송**: 표가 노트 content(단일 JSON 문서) 안에 통째로 들어가 매번 통째 저장·로드된다.
+- **한계**: 실용상 수 MB. 그래서 v1은 **행/열 상한으로 컷**했다.
+
+native 표 커맨드로는 "인라인 편집 + 대용량"을 **동시에 못 한다**(물리적 한계). 업계 정석(Notion DB 블록, 가상화 데이터 그리드)은 **대용량 표 데이터를 문서에서 분리**하고 **가상화 렌더**한다.
+
+## 2. 접근 — 데이터 그리드 블록
+
+```
+노트 content (작게 유지)                 별도 저장소
+┌───────────────────────────┐          ┌──────────────────────────┐
+│ doc                       │          │ dataset (메타)           │
+│  ├ paragraph …            │   ref    │  columns, row_count      │
+│  ├ datasetTable{datasetId}├─────────▶│                          │
+│  └ paragraph …            │          │ dataset_row × N          │
+└───────────────────────────┘          │  row_index, cells(JSON)  │
+        │ NodeView                      └──────────────────────────┘
+        ▼                                  ▲ page fetch / patch
+  ┌─────────────────────────┐              │
+  │ TanStack Table + Virtual│──────────────┘
+  │  보이는 행만 DOM        │
+  │  셀 편집·복붙·행/열 조작 │
+  └─────────────────────────┘
+```
+
+- 노트 content엔 `datasetTable { datasetId }` **leaf 노드 하나** → content는 항상 작다(1MB 문제 없음).
+- 표 데이터는 `dataset`/`dataset_row`에 저장. 그리드가 **보이는 페이지만 지연 로드**하고, 편집은 **행 단위 patch**로 저장한다(노트 통째 저장 X).
+
+**핵심 결정** (상세 §10):
+- 그리드: **TanStack Table + TanStack Virtual** (편집·복붙 UI는 자체 구현 — DOM 완전 제어)
+- 저장 모델: **`dataset_row`(행-JSON)** — 페이지 조회·행 patch에 단순
+- Import: **크기 임계치 분기** — 소형은 native 표, 대형만 dataset 블록
+- 파싱: **클라이언트 재사용**(SheetJS) — 파싱 결과를 dataset에 벌크 업로드
+
+## 3. 데이터 모델
+
+```
+member (1) ──< (N) dataset (1) ──< (N) dataset_row
+                    │                      └ row_index · cells(JSON 문자열 배열)
+                    └ columns(JSON) · row_count
+```
+
+### `dataset`
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| id | BIGINT PK | |
+| member_id | BIGINT FK, NOT NULL | 소유자(비정규화) |
+| columns | JSON, NOT NULL | 열 메타 `[{ "key": "c0", "label": "과목" }, …]` |
+| row_count | INT, NOT NULL | 행 수(비정규화, 조회 최적화) |
+| created_at / updated_at | DATETIME(6) | |
+
+### `dataset_row`
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| id | BIGINT PK | |
+| dataset_id | BIGINT FK, NOT NULL, ON DELETE CASCADE | |
+| row_index | INT, NOT NULL | 정렬 키(0-base) |
+| cells | JSON, NOT NULL | 셀 값 문자열 배열 `["네트워크","92","우수"]` |
+
+- 인덱스: `(dataset_id, row_index)` UNIQUE — 페이지 조회(offset/limit = row_index 범위)·정렬.
+- 한 행 = DB 한 행. 10만 행 = 10만 로우. `cells`는 값만(서식·수식 없음).
+- **행 삽입/삭제 시 재인덱싱** 이슈: 임의 위치 삽입은 뒤 행 `row_index` 시프트가 O(n). v1은 append·말단 편집 중심이라 허용, 대규모 임의 삽입은 **gap/fractional index**(`sort_order` 패턴)로 최적화 — [결정 기록 §10].
+- 스키마 변경은 Liquibase changeset(신규 2 테이블).
+
+## 4. API 스펙 (`/api/datasets`)
+
+모두 소유자(member) 스코프. 응답은 공통 `ApiResponse` 래핑.
+
+| 메서드·경로 | 요청 | 응답 | 용도 |
+|---|---|---|---|
+| `POST /datasets` | `{ columns: [{key,label}] }` | `{ id, columns, rowCount:0 }` | 빈 dataset 생성 |
+| `POST /datasets/{id}/rows:bulk` | `{ rows: string[][], startIndex? }` | `{ rowCount }` | Import 벌크 삽입(청크) |
+| `GET /datasets/{id}` | — | `{ id, columns, rowCount }` | 메타(그리드 초기화) |
+| `GET /datasets/{id}/rows?offset&limit` | — | `{ rows:[{rowIndex,cells}], offset, limit }` | 가상화 페이지 |
+| `PATCH /datasets/{id}/rows/{rowIndex}` | `{ cells }` | `{ rowIndex, cells }` | 셀/행 편집 |
+| `POST /datasets/{id}/rows` | `{ atIndex?, cells }` | `{ rowIndex }` | 행 추가 |
+| `DELETE /datasets/{id}/rows/{rowIndex}` | — | 204 | 행 삭제 |
+| `PATCH /datasets/{id}/columns` | 열 add/rename/delete | `{ columns }` | 열 조작(v1: rename·add 우선) |
+
+- 페이지 크기: 기본 `limit` 100, 최대 500. 벌크 청크: 요청당 최대 ~2,000행 권장.
+- 인가: `getOwnedDataset(memberId, id)` — 타인 404.
+
+## 5. FE 설계
+
+### 5.1 Tiptap 노드 `datasetTable`
+- **atom block leaf 노드**, `attrs: { datasetId }`. content엔 이 노드만(데이터 없음).
+- ReactNodeView로 그리드 렌더. 블록 선택·삭제는 ProseMirror(블록 통째). 삭제 감지 시 dataset 정리(childPage 삭제 감지 패턴 재사용).
+
+### 5.2 그리드 (TanStack Table + Virtual)
+- **TanStack Table**: 헤드리스 테이블 로직(열/셀 모델). **TanStack Virtual**: 행 가상화(보이는 행 + 버퍼만 DOM).
+- **지연 로드**: 가상화 스크롤 위치 → 필요한 `row_index` 범위를 `GET /rows?offset&limit`로 페이지 fetch + 캐시(react-query 무한/윈도우). 미로드 행은 스켈레톤.
+- **편집**(자체 구현): 셀 클릭 → inline input/contentEditable, 확정 시 해당 행 `PATCH`(디바운스). 복사/붙여넣기 = clipboard 이벤트 → 대상 셀 범위 채우고 영향 행 배치 patch. 행/열 추가·삭제 = 툴바 → API.
+- **열 헤더**: dataset `columns`.
+
+### 5.3 저장/일관성
+- 노트 자동저장과 **분리**: 그리드 편집은 dataset API로만 나간다(노트 content는 datasetId만 있어 안 바뀜).
+- 낙관적 업데이트 + 실패 롤백. 동시 편집은 v1 범위 밖(단일 사용자 가정).
+
+## 6. Import 연동 (크기 임계치 분기)
+
+기존 [Import 다이얼로그](Data-Import)의 파싱(SheetJS)·미리보기는 그대로. **[표로 가져오기]에서만 분기**:
+
+```
+파싱된 2D(정규화) → cell 수 / 예상 직렬화 크기 계산
+   ├─ 임계치 이하(예: ≤ 2,000셀)  → 기존 native Tiptap 표 삽입 (현행)
+   └─ 임계치 초과                → ① POST /datasets(columns)
+                                    ② POST rows:bulk (청크 반복)
+                                    ③ datasetTable{datasetId} 노드 삽입
+```
+
+- 임계치는 상수(조정 가능). 초과 시 미리보기 하단에 "대용량 표로 저장됩니다(그리드 블록)" 안내.
+- 파싱은 클라이언트 유지(BE 파일 업로드 불필요).
+
+## 7. 성능·한계
+
+- 가상화로 10만 행도 스크롤 반응 유지(보이는 ~수십 행만 DOM).
+- dataset 셀 상한(예: 100만 셀)·페이지/청크 크기로 폭주 방지.
+- 임의 위치 대량 삽입은 재인덱싱 비용 — gap index로 완화(§10).
+
+## 8. 공존·마이그레이션
+
+- 소형 표: 기존 native Tiptap 표 유지(가볍고 마크다운 친화). 기능·스타일 무변경.
+- 대형: dataset 블록. 필요 시 "표 → 데이터셋 변환"(기존 native 표를 dataset으로 승격) 별도 액션(선택, 후순위).
+- 기존 노트/데이터 마이그레이션 불필요(신규 경로만 추가).
+
+## 9. 유스케이스
+
+1. 사용자가 5만 행 엑셀을 노트에 Import → 임계치 초과 → 그리드 블록 생성, 커서 위치에 삽입, 즉시 스크롤·편집 가능.
+2. 그리드에서 셀 수정/행 추가 → dataset patch로 저장(노트는 안 건드림), 새로고침 후 유지.
+3. 블록 삭제 → dataset 정리.
+
+## 10. 결정 기록
+
+- **그리드 = TanStack Table + Virtual**: DOM 완전 제어로 orino 디자인 토큰·인터랙션에 맞춤. 편집·복붙 UI는 자체 구현(비용↑이나 종속·라이선스 부담 없음). react-data-grid(커뮤니티 편집 내장)·AG Grid(Enterprise 유료)를 검토 후 제외.
+- **저장 = 행-JSON(`dataset_row`)**: 페이지 조회·행 patch가 단순. 셀 단위 정규화(수백만 로우)·청크(500행/row)는 후순위 최적화.
+- **Import = 크기 임계치 분기**: 소형은 가벼운 native 표 유지가 UX상 자연스럽다. 항상 dataset은 단순하나 작은 표까지 그리드로 무겁게 만든다.
+- **파싱 = 클라 재사용**: 기존 SheetJS 파이프라인 재사용, BE 파일 업로드·서버 파서 도입 회피.
+- **열린 항목**: 행 gap/fractional index 도입 시점 · 열 조작 범위(rename/add만 vs 전체) · 표↔데이터셋 상호 변환 · 동시 편집.
+
+## 11. 마일스톤 (이슈)
+
+1. **BE** — `dataset`/`dataset_row` 스키마(Liquibase) + CRUD + 페이지 조회 + `rows:bulk` + 행 patch (+ 통합 테스트)
+2. **FE** — `datasetTable` 노드 + NodeView + TanStack Table/Virtual 그리드 + 지연 로드/편집/patch
+3. **FE** — Import 임계치 분기(파싱 재사용 → dataset 벌크 업로드 → 노드 삽입)
+4. **선택** — 표↔데이터셋 변환 · gap index · 열 조작 확장
