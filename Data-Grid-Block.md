@@ -2,7 +2,9 @@
 
 > **범위**: [데이터 Import](Data-Import)의 후속. **10MB 초과(수만~수십만 셀) 표를 노트에 인라인으로, 편집 가능하게, 성능 유지**로 다루기 위한 구조. 노트 content엔 **경량 참조 노드**만 담고, 표 데이터는 **별도 `dataset` 리소스**에 저장한다. FE는 Tiptap **NodeView** 안에서 **가상화 편집 그리드**(TanStack Table + Virtual)로 렌더한다.
 >
-> **상태**: 설계 (Epic #768). 소형 표는 기존 native Tiptap 표를 그대로 쓰고, **크기 임계치 초과분만** 이 블록으로 간다.
+> **상태**: 구현 완료 (Epic #768). **모든 표가 dataset 그리드다** — native Tiptap 표(TableKit)는 #789에서 제거되어 크기 임계치 분기는 폐기됐다(#787에서 툴바·Import 진입점을 dataset으로 전환).
+>
+> 열 조작 4종(rename #792 · add #793 · delete #794 · reorder #795)과 **수식 지원 설계**(Epic #799)는 §10·§12 참고.
 
 ## 1. 왜 (문제)
 
@@ -39,7 +41,7 @@ native 표 커맨드로는 "인라인 편집 + 대용량"을 **동시에 못 한
 **핵심 결정** (상세 §10):
 - 그리드: **TanStack Table + TanStack Virtual** (편집·복붙 UI는 자체 구현 — DOM 완전 제어)
 - 저장 모델: **`dataset_row`(행-JSON)** — 페이지 조회·행 patch에 단순
-- Import: **크기 임계치 분기** — 소형은 native 표, 대형만 dataset 블록
+- ~~Import: 크기 임계치 분기~~ → **폐기**. native 표를 제거하고 dataset으로 단일화했다(#787·#789)
 - 파싱: **클라이언트 재사용**(SheetJS) — 파싱 결과를 dataset에 벌크 업로드
 
 ## 3. 데이터 모델
@@ -57,6 +59,7 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | member_id | BIGINT FK, NOT NULL | 소유자(비정규화) |
 | columns | JSON, NOT NULL | 열 메타 `[{ "key": "c0", "label": "과목" }, …]` |
 | row_count | INT, NOT NULL | 행 수(비정규화, 조회 최적화) |
+| next_column_seq | INT, NOT NULL | **열 key 발급 카운터**. 지운 key를 재발급하면 행에 남은 옛 값이 새 열에 되살아나므로 한 방향으로만 올린다 (#798) |
 | created_at / updated_at | DATETIME(6) | |
 
 ### `dataset_row`
@@ -65,10 +68,13 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | id | BIGINT PK | |
 | dataset_id | BIGINT FK, NOT NULL, ON DELETE CASCADE | |
 | row_index | INT, NOT NULL | 정렬 키(0-base) |
-| cells | JSON, NOT NULL | 셀 값 문자열 배열 `["네트워크","92","우수"]` |
+| cells | JSON, NOT NULL | **열 key 기반 맵** `{"c0":"네트워크","c1":"92"}` (#797) |
 
 - 인덱스: `(dataset_id, row_index)` UNIQUE — 페이지 조회(offset/limit = row_index 범위)·정렬.
-- 한 행 = DB 한 행. 10만 행 = 10만 로우. `cells`는 값만(서식·수식 없음).
+- 한 행 = DB 한 행. 10만 행 = 10만 로우.
+- **`cells`는 key 맵이고 API는 위치 배열이다**(#797). `DatasetService`가 경계에서 `columns` 순서로 투영·역투영한다. 덕분에 **열 추가·삭제·순서변경이 `columns` 갱신만으로 끝나고 행을 안 건드린다(O(1))**. 클라이언트는 여전히 직사각형 표만 다룬다.
+- `cells`엔 **값**이 담긴다. **수식은 별도 sparse 테이블**(`dataset_formula`)에 두어 이 읽기 경로를 그대로 유지한다 — 설계는 Epic #799, §12 참고.
+- `id`는 행의 **안정적 식별자**다(#801). `row_index`는 삽입·삭제 때 밀리지만 `id`는 안 바뀐다 — 수식의 행 참조가 묶이는 대상.
 - **행 삽입/삭제 시 재인덱싱** 이슈: 임의 위치 삽입은 뒤 행 `row_index` 시프트가 O(n). v1은 append·말단 편집 중심이라 허용, 대규모 임의 삽입은 **gap/fractional index**(`sort_order` 패턴)로 최적화 — [결정 기록 §10].
 - 스키마 변경은 Liquibase changeset(신규 2 테이블).
 
@@ -81,11 +87,14 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | `POST /datasets` | `{ columns: [{key,label}] }` | `{ id, columns, rowCount:0 }` | 빈 dataset 생성 |
 | `POST /datasets/{id}/rows:bulk` | `{ rows: string[][], startIndex? }` | `{ rowCount }` | Import 벌크 삽입(청크) |
 | `GET /datasets/{id}` | — | `{ id, columns, rowCount }` | 메타(그리드 초기화) |
-| `GET /datasets/{id}/rows?offset&limit` | — | `{ rows:[{rowIndex,cells}], offset, limit }` | 가상화 페이지 |
-| `PATCH /datasets/{id}/rows/{rowIndex}` | `{ cells }` | `{ rowIndex, cells }` | 셀/행 편집 |
+| `GET /datasets/{id}/rows?offset&limit` | — | `{ rows:[{id,rowIndex,cells}], offset, limit }` | 가상화 페이지 |
+| `PATCH /datasets/{id}/rows/{rowIndex}` | `{ cells }` | `{ id, rowIndex, cells }` | 셀/행 편집 |
 | `POST /datasets/{id}/rows` | `{ atIndex?, cells }` | `{ rowIndex }` | 행 추가 |
 | `DELETE /datasets/{id}/rows/{rowIndex}` | — | 204 | 행 삭제 |
-| `PATCH /datasets/{id}/columns` | 열 add/rename/delete | `{ columns }` | 열 조작(v1: rename·add 우선) |
+| `POST /datasets/{id}/columns` | `{ label? }` | `{ columns }` | **열 추가** — key·기본 이름은 서버가 발급(#798·#804) |
+| `PATCH /datasets/{id}/columns/{key}` | `{ label }` | `{ columns }` | **열 이름 변경**(#792). 중복이면 409 |
+| `DELETE /datasets/{id}/columns/{key}` | — | `{ columns }` | **열 삭제**(#794). 마지막 열은 400 |
+| `PATCH /datasets/{id}/columns/order` | `{ keys: string[] }` | `{ columns }` | **열 순서 변경**(#795). 전체 순서, 집합이 다르면 400 |
 
 - 페이지 크기: 기본 `limit` 100, 최대 500. 벌크 청크: 요청당 최대 ~2,000행 권장.
 - 인가: `getOwnedDataset(memberId, id)` — 타인 404.
@@ -145,11 +154,38 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 - **저장 = 행-JSON(`dataset_row`)**: 페이지 조회·행 patch가 단순. 셀 단위 정규화(수백만 로우)·청크(500행/row)는 후순위 최적화.
 - **Import = 크기 임계치 분기**: 소형은 가벼운 native 표 유지가 UX상 자연스럽다. 항상 dataset은 단순하나 작은 표까지 그리드로 무겁게 만든다.
 - **파싱 = 클라 재사용**: 기존 SheetJS 파이프라인 재사용, BE 파일 업로드·서버 파서 도입 회피.
-- **열린 항목**: 행 gap/fractional index 도입 시점 · 열 조작 범위(rename/add만 vs 전체) · 표↔데이터셋 상호 변환 · 동시 편집.
+- **cells = 열 key 맵, API = 위치 배열**(#797): 위치 배열로 저장하면 열 추가·삭제·순서변경마다 전 행을 재작성해야 한다(O(행수)). key 맵으로 두고 경계에서 투영하면 **열 조작이 `columns` 갱신만으로 끝나고(O(1)) FE는 안 바뀐다.**
+- **열 key는 재사용하지 않는다**(#798): `next_column_seq`로 발급. "현재 열의 최대 번호+1"은 삭제 후 최대값이 내려가 지운 key를 재발급하고, 행에 남은 옛 값이 새 열에 되살아난다.
+- **열 삭제는 지연 정리**(#794): 행에 남은 값은 즉시 지우지 않는다(O(n)이라 key 맵을 택한 이유가 무너진다). 투영이 `columns` 기준으로만 읽어 **즉시 도달 불가**해지고, 그 행을 다음에 수정할 때 사라진다.
+- **label 유일성 — 출처에 따라 다르게**(#804): 기계가 만든 label(Import 헤더·기본 이름)은 **자동 구분**(`점수 (2)`), 사람이 지정한 label(rename)은 **409 거부**. 단순 거부하면 중복 헤더를 가진 엑셀 Import가 깨진다.
+- **행 정체성 = `dataset_row.id`**(#801): `row_index`는 순번이라 정체성이 될 수 없다. 수식의 행 참조는 `id`에 묶는다.
+- **~~gap/fractional index가 수식의 선결 조건~~ → 철회**: 분수 인덱스는 정렬 키가 안 밀리게 할 뿐, 행을 끼우면 5번째가 6번째 되는 건 똑같다 — **위치 기반 참조는 gap index로 안 고쳐진다.** 정체성 문제의 답은 `id`이고, gap index는 **삽입 성능** 항목으로 남는다(#778).
+- **열린 항목**: 행 gap/fractional index 도입 시점(성능, 실측 후) · 표↔데이터셋 상호 변환(native 표 제거로 소멸) · 동시 편집 · **세로 병합**(행 독립 가상화와 양립 불가 — §12).
 
 ## 11. 마일스톤 (이슈)
 
-1. **BE** — `dataset`/`dataset_row` 스키마(Liquibase) + CRUD + 페이지 조회 + `rows:bulk` + 행 patch (+ 통합 테스트)
-2. **FE** — `datasetTable` 노드 + NodeView + TanStack Table/Virtual 그리드 + 지연 로드/편집/patch
-3. **FE** — Import 임계치 분기(파싱 재사용 → dataset 벌크 업로드 → 노드 삽입)
-4. **선택** — 표↔데이터셋 변환 · gap index · 열 조작 확장
+1. ~~**BE** — `dataset`/`dataset_row` 스키마(Liquibase) + CRUD + 페이지 조회 + `rows:bulk` + 행 patch~~ ✅
+2. ~~**FE** — `datasetTable` 노드 + NodeView + TanStack Table/Virtual 그리드 + 지연 로드/편집/patch~~ ✅
+3. ~~**FE** — Import 임계치 분기~~ → **폐기**. native 표를 제거하고 dataset으로 단일화(#787·#789·#791)
+4. ~~**열 조작 확장**~~ ✅ — rename(#792) · add(#793) · delete(#794) · reorder(#795). 저장 모델을 key 맵으로 전환(#797)해 **전부 O(1)**
+5. **선택** — 행 gap/fractional index(#778, 성능·실측 후)
+6. **설계 완료, 구현 대기** — 수식 지원(Epic #799) · §12
+
+## 12. 수식 지원 (Epic #799)
+
+**상태**: 설계 완료, 구현 대기. 이 문서의 이전 판은 *"`cells`는 값만(서식·수식 없음)"*이라 적었으나, 수식을 지원하기로 하면서 **그 서술은 폐기됐다.**
+
+수식이 들어오면 dataset은 "서버가 저장만 하는 값 덩어리"에서 **"서버가 의미를 이해하고 연산하는 데이터"**로 바뀐다. 열 key와 행 id가 **연산의 주소**가 된다.
+
+**주요 결정** (상세는 #799):
+- **임의 셀 참조까지**(엑셀식) · **서버 계산** · **셀 단위 수식**
+- **참조는 정체성에 바인딩, 표시는 위치로** — `cells`가 key 맵인 것과 같은 전략. 행 삽입·열 순서 변경에도 수식 재작성이 필요 없다
+- **참조 3종**: 같은 행(`=c0*c1`, 행 id 안 씀) · 절대(`=B5`, row_id 바인딩) · 열 집계(`=SUM(c2)`). **가장 흔한 계산 열이 1번이라 행 정체성을 안 쓴다**
+- **쓸 때 계산 + 값 저장** — 읽을 때 계산은 열 집계가 페이지 조회마다 전체 스캔을 유발하고, 서버 정렬·필터의 이득을 없앤다
+- **수식은 별도 sparse 테이블**(`dataset_formula` + `dataset_formula_ref`) — `cells`는 계산된 값을 계속 담아 **읽기 경로가 안 바뀐다**
+- 함수: 산술 + `SUM`/`AVG`/`COUNT`/`MIN`/`MAX` (IF는 비교·논리 연산자와 세트라 별도)
+- 열 범위는 **입력 시 정체성 집합으로 스냅샷** → 순서 변경이 의미를 안 바꾼다
+
+**범위 밖**:
+- **세로 병합** — 본문은 각 행이 독립 absolute div(높이 고정)이고 가상화가 보이는 행만 그린다. 셀이 행을 넘을 수 없어 **행 독립 가상화를 포기해야 하는데, 가상화는 이 블록의 존재 이유다.** 별도 Epic 필요
+- **서식**(정렬·색깔·크기) — 구조 문제가 아니다. 수식과 같은 지점(셀 부가 정보)에서 만나므로 함께 설계 가능
