@@ -69,6 +69,7 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | dataset_id | BIGINT FK, NOT NULL, ON DELETE CASCADE | |
 | row_index | INT, NOT NULL | 정렬 키(0-base) |
 | cells | JSON, NOT NULL | **열 key 기반 맵** `{"c0":"네트워크","c1":"92"}` (#797) |
+| height | INT | 표시 높이(px). NULL이면 기본 높이(36). 열 너비가 columns_json의 열 속성이듯, 행 속성은 여기(#839). 값 있는 행만 sparse |
 
 - 인덱스: `(dataset_id, row_index)` UNIQUE — 페이지 조회(offset/limit = row_index 범위)·정렬.
 - 한 행 = DB 한 행. 10만 행 = 10만 로우.
@@ -111,6 +112,9 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | `PATCH /datasets/{id}/columns/{key}` | `{ label }` | `{ columns }` | **열 이름 변경**(#792). 중복이면 409 |
 | `DELETE /datasets/{id}/columns/{key}` | — | `{ columns }` | **열 삭제**(#794). 마지막 열은 400 |
 | `PATCH /datasets/{id}/columns/order` | `{ keys: string[] }` | `{ columns }` | **열 순서 변경**(#795). 전체 순서, 집합이 다르면 400 |
+| `GET /datasets/{id}/row-heights` | — | `{ heights: [{rowIndex,height}] }` | 기본이 아닌 행 높이 전체(#839). 세로 병합 오버레이의 누적 높이용, dataset 단위 sparse |
+| `PATCH /datasets/{id}/rows/{rowIndex}/height` | `{ height }` | `{ heights }` | **행 높이**(#839). 24–600px, 범위 밖 400. 갱신된 전체 반환 |
+| `DELETE /datasets/{id}/rows/{rowIndex}/height` | — | `{ heights }` | 행 높이 초기화(기본 36) |
 | `PATCH /datasets/{id}/columns/{key}/width` | `{ width }` | `{ columns }` | **열 너비**(#830). 60–800px, 범위 밖 400 |
 | `DELETE /datasets/{id}/columns/{key}/width` | — | `{ columns }` | 열 너비 초기화(기본 폭) |
 | `PATCH /datasets/{id}/columns/{key}/align` | `{ align }` | `{ columns }` | **열 기본 정렬**(#828). left/center/right, 그 외 400 |

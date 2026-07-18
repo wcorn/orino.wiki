@@ -77,7 +77,8 @@ dataset_merge(
 
 세로 병합 오버레이는 **열 너비를 측정하지 않고** 그린다:
 - 오버레이 컨테이너를 본문과 **같은 `gridTemplateColumns`** 를 쓰는 grid로 두고, 각 병합을 `grid-column: <앵커열> / span colSpan` 으로 배치하면 x·폭이 본문 열과 정확히 맞는다(**유연폭 `1fr` 열도 동일하게 해석**된다).
-- 그 안의 실제 박스는 `position:absolute; top: 앵커행×36px; height: rowSpan×36px` — 행 높이가 고정이라 세로 기하가 결정적이다.
+- 그 안의 실제 박스는 `position:absolute; top: rowOffset(앵커행); height: Σ 덮는 행 높이` — 세로 기하는 px로 계산한다.
+  - **가변 행 높이(#839)**: `rowOffset(i) = i×36 + Σ_{j<i, override}(h[j]−36)`(override sparse라 저렴). 고정 높이면 `i×36`과 같다. 이 누적 오프셋이 **가상화 `vi.start`와 일치**함이 테스트로 보장된다(둘 다 같은 estimateSize의 누적).
 - 브라우저 검증: 유연폭 열 뒤에 놓인 세로 병합 박스도 그 열의 `left`·`width`에 픽셀 단위로 일치.
 
 ## 8. 구현 슬라이스 (Epic 분해)
