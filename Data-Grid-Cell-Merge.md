@@ -1,6 +1,6 @@
 # 데이터 그리드 셀 병합·분할 — 설계
 
-> **상태**: 슬라이스 1(가로 병합) **구현됨**([#833](https://github.com/wcorn/orino/issues/833)). 슬라이스 2(세로 병합)는 설계. Epic [#829](https://github.com/wcorn/orino/issues/829).
+> **상태**: 가로 병합([#833](https://github.com/wcorn/orino/issues/833))·세로 병합([#835](https://github.com/wcorn/orino/issues/835)) 모두 **구현됨**. Epic [#829](https://github.com/wcorn/orino/issues/829).
 > 상위 문서: [Data-Grid-Block](https://github.com/wcorn/orino/wiki/Data-Grid-Block) · 선례: 수식(#799)·셀 서식(#828)
 
 ## 1. 문제 — 병합은 "직사각형 모델의 전제"를 건드린다
@@ -72,29 +72,37 @@ dataset_merge(
 
 → 결론: 병합은 가상화가 막는 게 아니라 **슬라이스로 나누면 되는** 문제.
 
+### 오버레이 구현(측정 불필요) — 검증됨
+
+세로 병합 오버레이는 **열 너비를 측정하지 않고** 그린다:
+- 오버레이 컨테이너를 본문과 **같은 `gridTemplateColumns`** 를 쓰는 grid로 두고, 각 병합을 `grid-column: <앵커열> / span colSpan` 으로 배치하면 x·폭이 본문 열과 정확히 맞는다(**유연폭 `1fr` 열도 동일하게 해석**된다).
+- 그 안의 실제 박스는 `position:absolute; top: 앵커행×36px; height: rowSpan×36px` — 행 높이가 고정이라 세로 기하가 결정적이다.
+- 브라우저 검증: 유연폭 열 뒤에 놓인 세로 병합 박스도 그 열의 `left`·`width`에 픽셀 단위로 일치.
+
 ## 8. 구현 슬라이스 (Epic 분해)
 
 | # | 슬라이스 | 내용 | 가상화 |
 |---|---|---|---|
-| 1 | ✅ **가로 병합(colspan)** (#833) | `dataset_merge` + span API(PUT/DELETE) + colspan 렌더 + 분할. 수식·서식 sparse 패턴 재사용 | 무손상 |
-| 2 | **세로 병합(rowspan)** | 고정 높이 오버레이 레이어. 편집 상호작용·뷰포트 교차 | 오버레이로 해결 |
+| 1 | ✅ **가로 병합(colspan)** (#833) | `dataset_merge` + span API(PUT/DELETE) + colspan 렌더 + 분할. 수식·서식 sparse 패턴 재사용 | 무손상(in-grid span) |
+| 2 | ✅ **세로 병합(rowspan)** (#835) | 2D 검증 + `GET /merges`(전체 리스트) + 오버레이 레이어 + 아래와 병합 UI | 오버레이로 해결(측정 불필요) |
 | — | O3 구조 변경 | "깨지면 해제" + `mergeService.invalidateColumn` | — |
 | — | O4 정렬·필터 | 현재 서버 정렬/필터 없음 → 지금 충돌 없음. 도입 시 병합 있으면 거부(엑셀식). 문서화만 | — |
 
-## 9. API (슬라이스 1 — 구현됨, #833)
+## 9. API (구현됨, #833·#835)
 
 수식·서식과 같은 리소스 스타일:
 
-| 메서드·경로 | 요청 | 용도 |
-|---|---|---|
-| `PUT /datasets/{id}/rows/{rowIndex}/cells/{colKey}/merge` | `{ rowSpan, colSpan }` | 앵커 기준 병합(통째 지정) |
-| `DELETE /datasets/{id}/rows/{rowIndex}/cells/{colKey}/merge` | — | 분할(해제) |
+| 메서드·경로 | 요청 | 응답 | 용도 |
+|---|---|---|---|
+| `GET /datasets/{id}/merges` | — | `{ merges: [{rowIndex,colKey,rowSpan,colSpan}] }` | 그 dataset의 병합 전체 |
+| `PUT /datasets/{id}/rows/{rowIndex}/cells/{colKey}/merge` | `{ rowSpan, colSpan }` | `{ merges: [...] }` | 앵커 기준 병합 |
+| `DELETE /datasets/{id}/rows/{rowIndex}/cells/{colKey}/merge` | — | `{ merges: [...] }` | 분할(해제) |
 
-- 응답 `RowView`(및 페이지 조회)에 `merges` sparse 맵(앵커 열key→`{rowSpan,colSpan}`)을 `formulas`·`styles`처럼 얹는다. 병합 없는 앵커는 담기지 않는다.
-- **스키마**: `dataset_merge(id, dataset_id FK⟶cascade, anchor_row_id FK⟶cascade, anchor_col_key, row_span, col_span)`, UNIQUE `(anchor_row_id, anchor_col_key)`. (마이그레이션 `042-create-dataset-merge`)
-- **검증**(슬라이스 1): 앵커 열 존재(404) · rowSpan=1(세로 병합 미지원 400) · colSpan≥2(colSpan 1은 병합 아님 400) · 오른쪽 경계 초과 금지(400) · 같은 행의 다른 병합과 열 구간이 겹치면 400.
-- **FE**: 앵커를 `grid-column: span colSpan`으로 넓게 그리고 덮인 열은 렌더에서 스킵(가상화 무손상). 병합 UI는 셀 팝오버의 "오른쪽과 병합"(span+1)·"병합 해제". 병합은 값 캐시와 별개로 `merges` 맵으로 캐시.
-- **정리**: 열 삭제 시 그 열에 걸친 병합 해제(`mergeService.invalidateColumn`), 열 순서 변경 시 그 dataset 병합 전부 해제(v1 보수적), 행·데이터셋 삭제는 FK cascade. 가로 병합이라 다른 행의 삽입·삭제는 영향 없음.
+- **병합은 dataset 단위**로 내려간다(`GET /merges`, 변경 API도 갱신된 전체를 반환). 세로 병합은 앵커 행이 화면 밖이어도 덮인 행을 그려야 해 페이지 단위(`RowView`)로는 부족하다 — 그래서 `RowView`엔 병합을 싣지 않는다. 병합은 sparse라 전체를 받아도 대개 적다. 앵커는 저장은 `row_id`, 표시는 **행 번호**(밀리면 FE가 다시 받는다).
+- **스키마**: `dataset_merge(id, dataset_id FK⟶cascade, anchor_row_id FK⟶cascade, anchor_col_key, row_span, col_span)`, UNIQUE `(anchor_row_id, anchor_col_key)`. (마이그레이션 `042-create-dataset-merge` — `row_span`을 처음부터 둬 슬라이스 2가 마이그레이션 없이 얹혔다.)
+- **검증**: 앵커 열 존재(404) · `(1,1)`은 병합 아님(400) · 오른쪽/아래 경계 초과 금지(400) · 다른 병합과 **직사각형이 겹치면** 400.
+- **FE 렌더**: 가로 전용(rowSpan=1)은 그 행 안에서 `grid-column: span`으로(가상화 무손상), 세로·블록(rowSpan>1)은 §7의 오버레이 레이어로. 덮인 셀은 base에서 자리만 두고 숨긴다. 병합 UI는 셀 팝오버의 "오른쪽과 병합"·"아래와 병합"·"병합 해제".
+- **정리**: 열 삭제 시 그 열에 걸친 병합 해제(`mergeService.invalidateColumn`), 열 순서 변경 시 그 dataset 병합 전부 해제(v1 보수적), 행 삽입·삭제 시 FE가 병합을 다시 받는다(행 번호가 밀린다), 앵커 행·데이터셋 삭제는 FK cascade.
 
 ## 10. 열려 있는 후속
 
