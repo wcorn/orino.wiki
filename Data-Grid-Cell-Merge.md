@@ -60,6 +60,7 @@ dataset_merge(
 
 - **병합 영역 안에 행/열 삽입, 영역 구성원 삭제, 순서 변경으로 불연속** → 그 병합을 **해제**(merge 행 drop, 값은 보존). 엑셀도 병합 범위 편집에 보수적(일부 연산 거부)이라 어긋나지 않는다.
 - **열 삭제 시**: `col_key`가 FK가 아니라 cascade가 없으므로, 서식(`styleService.invalidateColumn`)·수식(`formulaService.invalidateColumn`)과 **같은 자리에 `mergeService.invalidateColumn`**을 걸어 그 열에 걸친 병합을 즉시 정리.
+- **행/열 중간 삽입 시**(#838): 삽입 위치를 span이 **가로지르는** 병합만 해제한다(`mergeService.invalidateOnRowInsert`·`invalidateOnColumnInsert`). 삽입 밖(앞·뒤)의 병합은 함께 밀려 온전하다 — 전부 해제하는 순서 변경보다 정밀하다.
 - **행·데이터셋 삭제**: `anchor_row_id`·`dataset_id` FK `ON DELETE CASCADE`로 함께 사라진다.
 - 엑셀식 "삽입 시 영역 키우기/밀기"는 **후속**. v1은 영역이 연속·정합일 때만 유지.
 

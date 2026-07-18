@@ -107,7 +107,7 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | `POST /datasets/{id}/rows` | `{ atIndex?, cells }` | `{ rowIndex }` | 행 추가 |
 | `DELETE /datasets/{id}/rows/{rowIndex}` | — | 204 | 행 삭제 |
 | `PUT /datasets/{id}/rows/{rowIndex}/cells/{colKey}/style` | `{ bg?, align? }` | `{ id, rowIndex, cells, formulas, styles }` | **셀 서식**(배경색·정렬) 통째 교체. 빈 요청(`{}`)이면 그 셀 서식 삭제(#828) |
-| `POST /datasets/{id}/columns` | `{ label? }` | `{ columns }` | **열 추가** — key·기본 이름은 서버가 발급(#798·#804) |
+| `POST /datasets/{id}/columns` | `{ label?, atIndex? }` | `{ columns }` | **열 추가** — key·기본 이름은 서버가 발급(#798·#804). `atIndex`를 주면 그 위치에 삽입(#838), 없으면 끝에 |
 | `PATCH /datasets/{id}/columns/{key}` | `{ label }` | `{ columns }` | **열 이름 변경**(#792). 중복이면 409 |
 | `DELETE /datasets/{id}/columns/{key}` | — | `{ columns }` | **열 삭제**(#794). 마지막 열은 400 |
 | `PATCH /datasets/{id}/columns/order` | `{ keys: string[] }` | `{ columns }` | **열 순서 변경**(#795). 전체 순서, 집합이 다르면 400 |
