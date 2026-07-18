@@ -57,7 +57,7 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 |------|------|------|
 | id | BIGINT PK | |
 | member_id | BIGINT FK, NOT NULL | 소유자(비정규화) |
-| columns | JSON, NOT NULL | 열 메타 `[{ "key": "c0", "label": "과목" }, …]` |
+| columns | JSON, NOT NULL | 열 메타 `[{ "key": "c0", "label": "과목", "width?": 240, "align?": "right" }, …]`. `width`(px)·`align`(left/center/right)은 **nullable** — 없으면 기본 폭·기본 정렬(left). 값 없는 필드는 직렬화에서 빠져 마이그레이션 없이 확장된다(#830 width · #828 align) |
 | row_count | INT, NOT NULL | 행 수(비정규화, 조회 최적화) |
 | next_column_seq | INT, NOT NULL | **열 key 발급 카운터**. 지운 key를 재발급하면 행에 남은 옛 값이 새 열에 되살아나므로 한 방향으로만 올린다 (#798) |
 | created_at / updated_at | DATETIME(6) | |
@@ -78,23 +78,43 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 - **행 삽입/삭제 시 재인덱싱** 이슈: 임의 위치 삽입은 뒤 행 `row_index` 시프트가 O(n). v1은 append·말단 편집 중심이라 허용, 대규모 임의 삽입은 **gap/fractional index**(`sort_order` 패턴)로 최적화 — [결정 기록 §10].
 - 스키마 변경은 Liquibase changeset(신규 2 테이블).
 
+### `dataset_cell_style` (셀 서식 — 배경색·정렬)
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| id | BIGINT PK | |
+| dataset_id | BIGINT FK, NOT NULL, ON DELETE CASCADE | |
+| row_id | BIGINT FK, NOT NULL, ON DELETE CASCADE | 행 정체성은 `row_index`가 아니라 `id` — 행이 밀려도 서식이 따라다닌다 |
+| col_key | VARCHAR(64), NOT NULL | 셀 주소 = `(row_id, col_key)` |
+| bg | VARCHAR(32) | 배경색 **토큰명**(red/orange/yellow/green/blue/purple — hex 아님). 없으면 NULL |
+| align | VARCHAR(16) | left/center/right. 없으면 NULL(열 기본 정렬을 따른다) |
+
+- **값이 아니라 서식만** 담는다(#828). 값은 `dataset_row.cells`에 그대로 남아 읽기 경로가 안 바뀐다 — **수식(`dataset_formula`)과 같은 sparse 전략**. `bg`·`align` 둘 다 NULL이면 이 행 자체가 없다(서식 없는 셀).
+- **배경색은 토큰명 저장, 렌더는 `var(--cell-bg-<토큰>)`.** 라이트/다크 토큰을 따로 둬 **다크모드 대비가 자동 해결**된다(자유 hex라면 어두운 테마에서 글자를 삼키는 문제를 따로 보정해야 한다).
+- **정렬은 2단**(#828 D2): 열 기본은 `columns[].align`, 셀 단위 override는 여기 `align`. **셀 > 열 > 기본(left)** 순으로 이긴다.
+- **삭제 정리**: 행·데이터셋 삭제는 FK cascade로 함께 사라진다. **열 삭제**는 `col_key`가 FK가 아니라 cascade가 없어 `styleService.invalidateColumn`으로 즉시 지운다(수식의 `invalidateColumn`과 같은 처리).
+
 ## 4. API 스펙 (`/api/datasets`)
 
 모두 소유자(member) 스코프. 응답은 공통 `ApiResponse` 래핑.
 
 | 메서드·경로 | 요청 | 응답 | 용도 |
 |---|---|---|---|
-| `POST /datasets` | `{ columns: [{key,label}] }` | `{ id, columns, rowCount:0 }` | 빈 dataset 생성 |
+| `POST /datasets` | `{ columns: [{key,label,width?,align?}] }` | `{ id, columns, rowCount:0 }` | 빈 dataset 생성. `width`·`align`은 생성 시에도 검증(우회 방지) |
 | `POST /datasets/{id}/rows:bulk` | `{ rows: string[][], startIndex? }` | `{ rowCount }` | Import 벌크 삽입(청크) |
 | `GET /datasets/{id}` | — | `{ id, columns, rowCount }` | 메타(그리드 초기화) |
-| `GET /datasets/{id}/rows?offset&limit` | — | `{ rows:[{id,rowIndex,cells}], offset, limit }` | 가상화 페이지 |
-| `PATCH /datasets/{id}/rows/{rowIndex}` | `{ cells }` | `{ id, rowIndex, cells }` | 셀/행 편집 |
+| `GET /datasets/{id}/rows?offset&limit` | — | `{ rows:[{id,rowIndex,cells,formulas,styles}], offset, limit }` | 가상화 페이지. `formulas`·`styles`는 있는 셀만 담긴 sparse 맵(열key→…) |
+| `PATCH /datasets/{id}/rows/{rowIndex}` | `{ cells }` | `{ id, rowIndex, cells, formulas, styles }` | 셀/행 편집 |
 | `POST /datasets/{id}/rows` | `{ atIndex?, cells }` | `{ rowIndex }` | 행 추가 |
 | `DELETE /datasets/{id}/rows/{rowIndex}` | — | 204 | 행 삭제 |
+| `PUT /datasets/{id}/rows/{rowIndex}/cells/{colKey}/style` | `{ bg?, align? }` | `{ id, rowIndex, cells, formulas, styles }` | **셀 서식**(배경색·정렬) 통째 교체. 빈 요청(`{}`)이면 그 셀 서식 삭제(#828) |
 | `POST /datasets/{id}/columns` | `{ label? }` | `{ columns }` | **열 추가** — key·기본 이름은 서버가 발급(#798·#804) |
 | `PATCH /datasets/{id}/columns/{key}` | `{ label }` | `{ columns }` | **열 이름 변경**(#792). 중복이면 409 |
 | `DELETE /datasets/{id}/columns/{key}` | — | `{ columns }` | **열 삭제**(#794). 마지막 열은 400 |
 | `PATCH /datasets/{id}/columns/order` | `{ keys: string[] }` | `{ columns }` | **열 순서 변경**(#795). 전체 순서, 집합이 다르면 400 |
+| `PATCH /datasets/{id}/columns/{key}/width` | `{ width }` | `{ columns }` | **열 너비**(#830). 60–800px, 범위 밖 400 |
+| `DELETE /datasets/{id}/columns/{key}/width` | — | `{ columns }` | 열 너비 초기화(기본 폭) |
+| `PATCH /datasets/{id}/columns/{key}/align` | `{ align }` | `{ columns }` | **열 기본 정렬**(#828). left/center/right, 그 외 400 |
+| `DELETE /datasets/{id}/columns/{key}/align` | — | `{ columns }` | 열 정렬 초기화(기본 left) |
 
 - 페이지 크기: 기본 `limit` 100, 최대 500. 벌크 청크: 요청당 최대 ~2,000행 권장.
 - 인가: `getOwnedDataset(memberId, id)` — 타인 404.
@@ -170,6 +190,7 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 4. ~~**열 조작 확장**~~ ✅ — rename(#792) · add(#793) · delete(#794) · reorder(#795). 저장 모델을 key 맵으로 전환(#797)해 **전부 O(1)**
 5. **선택** — 행 gap/fractional index(#778, 성능·실측 후)
 6. **설계 완료, 구현 대기** — 수식 지원(Epic #799) · §12
+7. ~~**열 속성·셀 서식**~~ ✅ — 열 너비(#830) · 열 정렬(#828) = `columns[]` 속성 · 셀 배경색(#831) · 셀 정렬 override(#828) = `dataset_cell_style` sparse 테이블(§3). 값 스키마 무변경
 
 ## 12. 수식 지원 (Epic #799)
 
@@ -188,4 +209,4 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 
 **범위 밖**:
 - **세로 병합** — 본문은 각 행이 독립 absolute div(높이 고정)이고 가상화가 보이는 행만 그린다. 셀이 행을 넘을 수 없어 **행 독립 가상화를 포기해야 하는데, 가상화는 이 블록의 존재 이유다.** 별도 Epic 필요
-- **서식**(정렬·색깔·크기) — 구조 문제가 아니다. 수식과 같은 지점(셀 부가 정보)에서 만나므로 함께 설계 가능
+- ~~**서식**(정렬·색깔·크기)~~ ✅ **구현됨** — 구조 문제가 아니라 수식과 같은 지점(셀 부가 정보)이라 **같은 sparse 전략**으로 풀었다: 열 너비(#830)·정렬(#828)은 `columns[]` 속성, 셀 배경색(#831)·정렬 override(#828)는 `dataset_cell_style` 테이블(§3). 값 스키마·읽기 경로는 그대로. 세로 병합만 별도 Epic로 남는다
