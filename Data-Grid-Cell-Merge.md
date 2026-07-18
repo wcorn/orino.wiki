@@ -1,6 +1,6 @@
 # 데이터 그리드 셀 병합·분할 — 설계
 
-> **상태**: 설계. Epic [#829](https://github.com/wcorn/orino/issues/829). 이 페이지는 오픈 아이템의 **결정안**이며, 구현 착수 전 개발자 확정 대상이다.
+> **상태**: 슬라이스 1(가로 병합) **구현됨**([#833](https://github.com/wcorn/orino/issues/833)). 슬라이스 2(세로 병합)는 설계. Epic [#829](https://github.com/wcorn/orino/issues/829).
 > 상위 문서: [Data-Grid-Block](https://github.com/wcorn/orino/wiki/Data-Grid-Block) · 선례: 수식(#799)·셀 서식(#828)
 
 ## 1. 문제 — 병합은 "직사각형 모델의 전제"를 건드린다
@@ -76,12 +76,12 @@ dataset_merge(
 
 | # | 슬라이스 | 내용 | 가상화 |
 |---|---|---|---|
-| 1 | **가로 병합(colspan)** | `dataset_merge` + span API(PUT/DELETE) + colspan 렌더 + 분할. 수식·서식 sparse 패턴 재사용 | 무손상 |
+| 1 | ✅ **가로 병합(colspan)** (#833) | `dataset_merge` + span API(PUT/DELETE) + colspan 렌더 + 분할. 수식·서식 sparse 패턴 재사용 | 무손상 |
 | 2 | **세로 병합(rowspan)** | 고정 높이 오버레이 레이어. 편집 상호작용·뷰포트 교차 | 오버레이로 해결 |
 | — | O3 구조 변경 | "깨지면 해제" + `mergeService.invalidateColumn` | — |
 | — | O4 정렬·필터 | 현재 서버 정렬/필터 없음 → 지금 충돌 없음. 도입 시 병합 있으면 거부(엑셀식). 문서화만 | — |
 
-## 9. API (예정, 슬라이스 1)
+## 9. API (슬라이스 1 — 구현됨, #833)
 
 수식·서식과 같은 리소스 스타일:
 
@@ -90,8 +90,11 @@ dataset_merge(
 | `PUT /datasets/{id}/rows/{rowIndex}/cells/{colKey}/merge` | `{ rowSpan, colSpan }` | 앵커 기준 병합(통째 지정) |
 | `DELETE /datasets/{id}/rows/{rowIndex}/cells/{colKey}/merge` | — | 분할(해제) |
 
-- 응답은 `RowView`(또는 페이지)에 `merges` sparse 맵을 `formulas`·`styles`처럼 얹는다.
-- 검증: span≥1, 영역이 열/행 경계를 안 넘음, 영역이 다른 병합과 겹치지 않음(겹치면 400).
+- 응답 `RowView`(및 페이지 조회)에 `merges` sparse 맵(앵커 열key→`{rowSpan,colSpan}`)을 `formulas`·`styles`처럼 얹는다. 병합 없는 앵커는 담기지 않는다.
+- **스키마**: `dataset_merge(id, dataset_id FK⟶cascade, anchor_row_id FK⟶cascade, anchor_col_key, row_span, col_span)`, UNIQUE `(anchor_row_id, anchor_col_key)`. (마이그레이션 `042-create-dataset-merge`)
+- **검증**(슬라이스 1): 앵커 열 존재(404) · rowSpan=1(세로 병합 미지원 400) · colSpan≥2(colSpan 1은 병합 아님 400) · 오른쪽 경계 초과 금지(400) · 같은 행의 다른 병합과 열 구간이 겹치면 400.
+- **FE**: 앵커를 `grid-column: span colSpan`으로 넓게 그리고 덮인 열은 렌더에서 스킵(가상화 무손상). 병합 UI는 셀 팝오버의 "오른쪽과 병합"(span+1)·"병합 해제". 병합은 값 캐시와 별개로 `merges` 맵으로 캐시.
+- **정리**: 열 삭제 시 그 열에 걸친 병합 해제(`mergeService.invalidateColumn`), 열 순서 변경 시 그 dataset 병합 전부 해제(v1 보수적), 행·데이터셋 삭제는 FK cascade. 가로 병합이라 다른 행의 삽입·삭제는 영향 없음.
 
 ## 10. 열려 있는 후속
 
