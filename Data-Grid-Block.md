@@ -79,7 +79,7 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 - **행 삽입/삭제 시 재인덱싱** 이슈: 임의 위치 삽입은 뒤 행 `row_index` 시프트가 O(n). v1은 append·말단 편집 중심이라 허용, 대규모 임의 삽입은 **gap/fractional index**(`sort_order` 패턴)로 최적화 — [결정 기록 §10].
 - 스키마 변경은 Liquibase changeset(신규 2 테이블).
 
-### `dataset_cell_style` (셀 서식 — 배경색·정렬)
+### `dataset_cell_style` (셀 서식 — 배경색·정렬·세로정렬)
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
 | id | BIGINT PK | |
@@ -87,11 +87,13 @@ member (1) ──< (N) dataset (1) ──< (N) dataset_row
 | row_id | BIGINT FK, NOT NULL, ON DELETE CASCADE | 행 정체성은 `row_index`가 아니라 `id` — 행이 밀려도 서식이 따라다닌다 |
 | col_key | VARCHAR(64), NOT NULL | 셀 주소 = `(row_id, col_key)` |
 | bg | VARCHAR(32) | 배경색 **토큰명**(red/orange/yellow/green/blue/purple — hex 아님). 없으면 NULL |
-| align | VARCHAR(16) | left/center/right. 없으면 NULL(열 기본 정렬을 따른다) |
+| align | VARCHAR(16) | 가로 정렬 left/center/right. 없으면 NULL(열 기본 정렬을 따른다) |
+| valign | VARCHAR(16) | 세로 정렬 top/middle/bottom. 없으면 NULL(기본=위). 세로 병합된 큰 셀에서 유용(#890) |
 
-- **값이 아니라 서식만** 담는다(#828). 값은 `dataset_row.cells`에 그대로 남아 읽기 경로가 안 바뀐다 — **수식(`dataset_formula`)과 같은 sparse 전략**. `bg`·`align` 둘 다 NULL이면 이 행 자체가 없다(서식 없는 셀).
+- **값이 아니라 서식만** 담는다(#828). 값은 `dataset_row.cells`에 그대로 남아 읽기 경로가 안 바뀐다 — **수식(`dataset_formula`)과 같은 sparse 전략**. `bg`·`align`·`valign` 모두 NULL이면 이 행 자체가 없다(서식 없는 셀).
 - **배경색은 토큰명 저장, 렌더는 `var(--cell-bg-<토큰>)`.** 라이트/다크 토큰을 따로 둬 **다크모드 대비가 자동 해결**된다(자유 hex라면 어두운 테마에서 글자를 삼키는 문제를 따로 보정해야 한다).
 - **정렬은 2단**(#828 D2): 열 기본은 `columns[].align`, 셀 단위 override는 여기 `align`. **셀 > 열 > 기본(left)** 순으로 이긴다.
+- **세로 정렬**(#890): `valign`은 셀 서식에만 있다(열 기본 없음). 렌더는 기본(top)일 때 기존 `truncate` 블록 그대로(말줄임 유지)이고, 가운데/아래일 때만 세로 flex(`justify-*`)로 전환한다 — DOM·말줄임 회귀 없이 세로 병합 셀에서 값 위치를 잡는다.
 - **삭제 정리**: 행·데이터셋 삭제는 FK cascade로 함께 사라진다. **열 삭제**는 `col_key`가 FK가 아니라 cascade가 없어 `styleService.invalidateColumn`으로 즉시 지운다(수식의 `invalidateColumn`과 같은 처리).
 
 ## 4. API 스펙 (`/api/datasets`)
