@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-021](ELOG-021-auth-refresh-rotation-race) | 2026-07 | 🔧 트러블슈팅 | 리프레시 토큰 회전 레이스로 재로그인이 잦음 | 엑세스 30분·리프레시 14일로 TTL은 정상. `reissue`가 단일 사용 회전인데 재발급 호출이 탭 간 미조율(다중 탭/시작-인터셉터 겹침) → 서로를 무효화(`AUTH-ERR-002`)→ `/login`. Playwright로 stale 세션 401 재현. BE 30초 유예 창(직전 토큰 수렴) + FE Web Locks·BroadcastChannel 단일 재발급으로 조치 |
 | [ELOG-020](ELOG-020-alloy-river-helm-tpl-silent-noop) | 2026-06 | 🔧 트러블슈팅 | alloy config의 River `{{ }}`가 Helm tpl에 평가돼 조용히 미동작 | BE 로그 message 축약 stage.template이 배포 후 `template=""`로 비워짐 — alloy 차트가 configMap.content를 Helm tpl로 렌더해 River Go-template을 평가. fmt·sync 통과하지만 no-op. `{{ }}` 없는 `stage.output { source="message" }`로 전환 + 파드 로드값/실증 검증 |
 | [ELOG-019](ELOG-019-grafana-datasource-stale-pvc-drift) | 2026-06 | 🔧 트러블슈팅 | 로그 대시보드 "json parse 에러"에서 시작한 4겹 드리프트 | 수동 대시보드 `\| json`이 nginx 로그서 실패 → 표준 대시보드 datasource not found → sidecar reload 401(admin 비번 드리프트) → 500(stale PVC 교착). 뿌리는 persistence PVC가 코드와 어긋난 옛 상태 보존. 대시보드 일원화+admin SealedSecret+persistence 비활성화. datasource 3→5, Tempo/Thanos 85일만에 정상화 |
 | [ELOG-018](ELOG-018-calendar-feed-serial-latency) | 2026-06 | ⚡ 성능 개선 | 통합 캘린더 피드 p95 SLO 위반(직렬 외부호출+tasks 무캐시) | `getFeed`가 events·reviews·tasks를 직렬 실행, tasks는 매 요청 라이브 호출. tasks Redis 캐시 + events·tasks 가상스레드 병렬화(복습은 요청 스레드 유지). 알림 재발 없음·slow-ratio 0% |
