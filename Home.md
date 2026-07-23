@@ -43,6 +43,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 ### 공통 기능 (모듈 횡단)
 
 - [데이터 Import](Data-Import) — 외부 데이터를 노트·메모 에디터로 (v1: 엑셀 → 표). `NoteEditor` 공유로 Study Planner 노트 + Memo 양쪽 적용
+- [연동 (Integrations — Google 연결)](Integrations) — Google OAuth 연결/상태/해제. 캘린더·루틴·복습 미러가 공유하는 **공용 연결**. API 공용 네임스페이스(`/api/integrations/google/*`) 이전은 #962
 
 ## 모듈 1: 인증
 
@@ -62,40 +63,33 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 > v2 이후 장기 비전(목표·자동 스케줄링·노트↔카드 통합 등)은 [PRD §6.A](PRD)에 보존.
 
-## 모듈 4: Planner (Google Calendar 연동)
+## 모듈 4: 플래너 (통합 — 캘린더 · 주간 계획표 · 루틴)
 
-일정(Google Calendar)·할 일(Google Tasks)·복습(orino)을 한 캘린더에서. ✅ 구현 완료 (2026-06).
+좌측 「플래너」 탭 하나 아래 **3개 하위 뷰**(캘린더 · 주간 계획표 · 루틴)로 통합. 셋은 코드상 한 모듈(`features/planner`)이고 라우트도 `/planner/*`로 이미 한 지붕이다. 통합 개요·결정은 [플래너 모듈 개요](Planner-Module) 참고. 진행: 좌측 탭 단일화 #961 · 연동 공용화 #962 (Epic #963). *(구 모듈 5·루틴 / 6·주간 계획표를 이 우산으로 흡수)*
 
-- [유스케이스](Planner-Usecase)
-- [시스템 아키텍처](Planner-Architecture)
-- [데이터 모델링](Planner-Data-Model)
-- [API 설계](Planner-API-Spec)
-- [화면 설계](Planner-UI-Design)
-- [결정 기록](Planner-Open-Items)
+> **정체성은 보존한다.** 캘린더=Google 연동 뷰 · 루틴="내가 하는 일"(진실 Google) · 주간 계획표="내 한 주의 모양"(진실 orino 내부). 통합은 내비게이션·문서 묶음이지 데이터 통합이 아니다.
+>
+> Google **연결(연동)** 자체는 캘린더·루틴·복습 미러가 공유하는 **공용 기능**이라 플래너 하위가 아니라 [공통 기능 → 연동](Integrations)으로 분리한다.
+
+### 4-1. 캘린더 (Google Calendar 연동) ✅ 2026-06
+
+일정(Google Calendar)·할 일(Google Tasks)·복습(orino)을 한 캘린더에서.
+
+- [유스케이스](Planner-Usecase) · [시스템 아키텍처](Planner-Architecture) · [데이터 모델링](Planner-Data-Model) · [API 설계](Planner-API-Spec) · [화면 설계](Planner-UI-Design) · [결정 기록](Planner-Open-Items)
 - [복습 → Google Calendar 단방향 미러링](Review-Calendar-Mirror) (하위 기능)
 - [월간 목표](Monthly-Goal) (하위 기능 — 월 뷰 년월 옆 목표 적기)
 
-## 모듈 5: Routine (반복 루틴 / 고정 일정)
+### 4-2. 루틴 (반복 루틴 / 고정 일정) ✅ 2026-06
 
-시작일~종료일 + 반복 규칙을 지정하면 Google Calendar 반복 이벤트로 자동 생성. 체크형 습관 + 시간 고정 일정 통합. Planner 위에 올라간다. ✅ 구현 완료 (2026-06).
+시작일~종료일 + 반복 규칙 → Google Calendar 반복 이벤트 자동 생성. 체크형 습관 + 시간 고정 일정 통합. 캘린더 뷰 위에 인스턴스로 합류한다.
 
-- [유스케이스](Routine-Usecase)
-- [시스템 아키텍처](Routine-Architecture)
-- [데이터 모델링](Routine-Data-Model)
-- [API 설계](Routine-API-Spec)
-- [화면 설계](Routine-UI-Design)
-- [결정 기록](Routine-Open-Items)
+- [유스케이스](Routine-Usecase) · [시스템 아키텍처](Routine-Architecture) · [데이터 모델링](Routine-Data-Model) · [API 설계](Routine-API-Spec) · [화면 설계](Routine-UI-Design) · [결정 기록](Routine-Open-Items)
 
-## 모듈 6: 주간 계획표 (Weekly Plan, 구 Day Plan)
+### 4-3. 주간 계획표 (Weekly Plan, 구 Day Plan) ✅ 2026-06
 
-일~토 한 주를 시간 블록으로 그리는 독립 페이지 한 장. "내가 어떻게 살지"의 모양을 요일별로 배치하는 **정적 시각 템플릿** — 캘린더 연동·알림·반복 펼침 없음. 멤버당 단일 주간 템플릿이며 orino 내부에만 존재한다. ✅ 구현 완료 (2026-06, WP0 #633 · WP1 #636). (옛 "반복 하루 템플릿 + 캘린더 배경 + Google 차임 미러" 설계는 2026-06-27 축소 재설계로 폐기, [결정 기록](Day-Plan-Open-Items) §0)
+일~토 한 주를 시간 블록으로 그리는 **정적 시각 템플릿** — 캘린더 연동·알림 없음, orino 내부 전용. 멤버당 단일 템플릿. (옛 "반복 하루 템플릿 + 캘린더 배경 + Google 차임 미러" 설계는 2026-06-27 축소 재설계로 폐기, [결정 기록](Day-Plan-Open-Items) §0)
 
-- [유스케이스](Day-Plan-Usecase)
-- [시스템 아키텍처](Day-Plan-Architecture)
-- [데이터 모델링](Day-Plan-Data-Model)
-- [API 설계](Day-Plan-API-Spec)
-- [화면 설계](Day-Plan-UI-Design)
-- [결정 기록](Day-Plan-Open-Items)
+- [유스케이스](Day-Plan-Usecase) · [시스템 아키텍처](Day-Plan-Architecture) · [데이터 모델링](Day-Plan-Data-Model) · [API 설계](Day-Plan-API-Spec) · [화면 설계](Day-Plan-UI-Design) · [결정 기록](Day-Plan-Open-Items)
 
 ## 모듈 7: 메모 (Memo)
 

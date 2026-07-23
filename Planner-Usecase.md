@@ -1,5 +1,7 @@
 # 유스케이스: Planner (Google Calendar 연동)
 
+> 📁 「플래너」 통합 모듈의 하위 영역 **캘린더**. 통합 개요·정체성·연동 분리는 [플래너 모듈 개요](Planner-Module) 참고.
+
 > **범위**: Google Calendar 양방향 연동(일정), Google Tasks 연동(할 일), orino SM-2 복습 일정 읽기 전용 오버레이, 월/주/일 캘린더 뷰.
 > 자체 일정 저장소·자동 스케줄링·알림은 범위 외. 상세 결정은 [결정 기록](Planner-Open-Items) 참고.
 
