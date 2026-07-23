@@ -2,7 +2,7 @@
 
 > [유스케이스](Lifelog-Usecase) · [아키텍처](Lifelog-Architecture) · [API 설계](Lifelog-API-Spec)
 >
-> Liquibase 마이그레이션: `046-create-lifelog-tables.yaml`. 불리언은 `BIT(1)`, 상태는 VARCHAR enum. 단일 사용자이므로 `member_id` 스코프 없음(기존 도메인 컨벤션).
+> Liquibase 마이그레이션: `046-create-lifelog-tables.yaml`(구현: #950). 불리언은 `BIT(1)` 회피(상태는 VARCHAR enum), 시각은 엔티티 `Instant` / DB `DATETIME(6)`. 단일 사용자지만 기존 도메인 컨벤션(`Note`·`Dataset`)대로 **`member_id` 스코프 포함**한다.
 
 ## 1. ERD
 
@@ -26,6 +26,7 @@ flow_moment: flow 와 moment 의 N:M 조인 (한 기록이 여러 흐름에)
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
 | id | BIGINT | PK, AI | |
+| member_id | BIGINT | NOT NULL | 소유 멤버(스코프) |
 | occurred_at | DATETIME(6) | NOT NULL | 발생시각(정렬 키). EXIF 촬영시각 우선 → 없으면 작성시각 |
 | body | TEXT | NULL | 본문 |
 | mood | VARCHAR(20) | NULL | 기분 키(예: `happy`,`calm`,`tired`,`sad`,`excited`) |
@@ -36,7 +37,7 @@ flow_moment: flow 와 moment 의 N:M 조인 (한 기록이 여러 흐름에)
 | updated_at | DATETIME(6) | NOT NULL | JPA Auditing `@LastModifiedDate` |
 
 인덱스:
-- `idx_moment_occurred_at (occurred_at DESC, id DESC)` — 피드 커서 페이지네이션
+- `idx_moment_member_occurred (member_id, occurred_at DESC, id DESC)` — 멤버 피드 커서 페이지네이션
 - (lat, lng는 저볼륨이라 별도 공간 인덱스 없이 흐름 단위 조회로 처리)
 
 ### 2.2 moment_photo
@@ -79,6 +80,7 @@ flow_moment: flow 와 moment 의 N:M 조인 (한 기록이 여러 흐름에)
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
 | id | BIGINT | PK, AI | |
+| member_id | BIGINT | NOT NULL | 소유 멤버(스코프) |
 | title | VARCHAR(255) | NOT NULL | 흐름 제목("제주 여행 2박3일") |
 | description | TEXT | NULL | 설명 |
 | cover_object_key | VARCHAR(512) | NULL | 커버 이미지 key(비우면 담긴 첫 사진으로 대체 표시) |
@@ -88,19 +90,20 @@ flow_moment: flow 와 moment 의 N:M 조인 (한 기록이 여러 흐름에)
 | created_at | DATETIME(6) | NOT NULL | |
 | updated_at | DATETIME(6) | NOT NULL | |
 
-인덱스: `idx_flow_status_started (status, started_at DESC)`
+인덱스: `idx_flow_member_status_started (member_id, status, started_at DESC)`
 
 ### 2.5 flow_moment (N:M 조인)
 
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
+| id | BIGINT | PK, AI | 대리키(기존 조인 테이블 컨벤션 — `dataset_merge` 등) |
 | flow_id | BIGINT | FK→flow(id), NOT NULL, **ON DELETE CASCADE** | |
 | moment_id | BIGINT | FK→moment(id), NOT NULL, **ON DELETE CASCADE** | |
 | sort_order | INT | NOT NULL, DEFAULT 0 | 흐름 내 수동 정렬(기본은 occurred_at 순, 조정 시 사용) |
-| added_at | DATETIME(6) | NOT NULL | 담은 시각 |
+| added_at | DATETIME(6) | NOT NULL | 담은 시각(`@CreatedDate`) |
 
-- PK: `(flow_id, moment_id)`
-- 인덱스: `idx_flowmoment_moment (moment_id)` — "이 기록이 담긴 흐름" 역조회
+- 자연키 `(flow_id, moment_id)`는 **유니크 인덱스** `uq_flow_moment`로 보장 → 담기 멱등. (복합 PK 대신 대리키+유니크: 기존 조인 테이블 컨벤션 준수)
+- 인덱스: `idx_flow_moment_moment (moment_id)` — "이 기록이 담긴 흐름" 역조회
 
 ## 3. 삭제 규칙 (중요)
 

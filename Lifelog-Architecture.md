@@ -28,11 +28,13 @@ BE는 멀티모듈(`orino-app-api` / `orino-domain-rdb` / `orino-domain-redis` /
 
 | 계층 | 위치 | 내용 |
 |------|------|------|
-| 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.lifelog` | `Moment`, `MomentPhoto`, `Flow`, `FlowMoment`, `MomentTag` + Repository |
-| 애플리케이션 | `orino-app-api` → `ds.project.orino.lifelog` | Controller · Service · DTO (moment / flow / geocode / image 하위 패키지) |
-| 마이그레이션 | `orino-app-api/src/main/resources/db/changelog/changes/` | `046-create-lifelog-tables.yaml` (다음 번호는 046) |
+| 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.planner.lifelog` | `Moment`, `MomentPhoto`, `MomentTag`, `Flow`, `FlowMoment` + `Mood`/`FlowStatus` enum + Repository ✅(#950) |
+| 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.lifelog` | Controller · Service · DTO (moment / flow / geocode / image 하위 패키지) |
+| 마이그레이션 | `orino-app-api/src/main/resources/db/changelog/changes/` | `046-create-lifelog-tables.yaml` ✅(#950) |
 
-- **단일 사용자 원칙**: 기존 도메인 컨벤션을 따라 `member_id` 스코프는 두지 않는다(회원가입 없음). 향후 다중화가 필요해지면 그때 컬럼 추가.
+> 패키지는 기존 관례대로 `planner` 우산 아래 둔다(`domain.planner.note`·`orino.planner.image`처럼 앱의 모든 기능이 `planner` 하위에 있다).
+
+- **멤버 스코프**: 단일 사용자지만 기존 도메인 컨벤션(`Note`·`Dataset`)을 따라 모든 최상위 엔티티(`moment`·`flow`)에 `member_id`를 둔다. 조회는 `findByIdAndMemberId` 등 멤버 스코프로 건다.
 - **응답/에러**: `CustomResponseCode`(성공)·`ErrorCode`(GLB-ERR-XXX, `CustomException`) 컨벤션 준수.
 - **불리언 컬럼**: Liquibase에서 `BIT(1)`로 정의(Hibernate `validate` 호환 — [Liquibase boolean 이슈](Engineering-Log) 참고). 여기선 status를 VARCHAR enum으로 두어 불리언 회피.
 
