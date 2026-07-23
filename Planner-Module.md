@@ -39,7 +39,7 @@
 
 ## 4. 연동(Google 연결)은 플래너 밖 공용
 
-Google **연결 자체**(OAuth url·callback·status·disconnect)는 캘린더·루틴·**복습→캘린더 미러링**이 모두 공유한다. 플래너 종속처럼 보이던 `/api/planner/google/*`를 **공용 네임스페이스 `/api/integrations/google/*`** 로 이전하고, 연동 설정 UI도 플래너 밖 공용 위치로 옮긴다. 자세한 내용·마이그레이션 체크리스트는 [연동(Integrations)](Integrations) 참고.
+Google **연결 자체**(OAuth url·callback·status·disconnect)는 캘린더·루틴·**복습→캘린더 미러링**이 모두 공유한다. 플래너 종속처럼 보이던 `/api/planner/google/*`를 **공용 네임스페이스 `/api/integrations/google/*`** 로 이전하고, 연동 설정 UI도 플래너 밖 공용 라우트 **`/integrations`**(사이드바 "연동 설정")로 옮긴다. 자세한 내용·마이그레이션 체크리스트는 [연동(Integrations)](Integrations) 참고.
 
 - 이전 대상 = **연결 그 자체만**. 캘린더 피드·이벤트·할일·루틴 엔드포인트(`/api/planner/*`)는 진짜 플래너 기능이라 유지.
 - **OAuth 콜백까지 완전 이전** → Google Cloud Console redirect URI 수동 전환 동반([#962](https://github.com/wcorn/orino/issues/962)).

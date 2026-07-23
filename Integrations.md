@@ -29,11 +29,14 @@
 
 스코프: `auth/calendar` + `auth/tasks` (재동의 불필요, 보조 캘린더 생성 가능).
 
-## 3. UI
+## 3. UI · 라우트 (확정)
 
-- 좌측 사이드바에 **「연동 설정」** 항목(플래너와 별개 상위 항목).
-- 현재 라우트 `/planner/settings` → 목표 공용 라우트(예: `/settings/integrations`)로 이전([#962](https://github.com/wcorn/orino/issues/962)).
+- 좌측 사이드바에 **「연동 설정」** 항목(플래너와 별개 상위 항목) → **`/integrations`**.
+- 연동 설정 페이지 라우트: 현재 `/planner/settings` → **`/integrations`** 로 이전([#962](https://github.com/wcorn/orino/issues/962)). FE 네임스페이스를 BE(`/api/integrations/google/*`)와 1:1로 맞춘다.
+- **OAuth 복귀**: BE 콜백이 브라우저를 **`/integrations?google=connected|error`** 로 302 리다이렉트 → 이 페이지가 쿼리를 읽어 토스트 + 연결 상태 갱신. 기존 `/planner` 콜백 shim(`PlannerCallbackRedirect`)은 **폐기**.
 - 화면 요소: Google 연결/해제 카드, 연결 상태, 복습 미러 토글. 상세는 [Planner UI](Planner-UI-Design).
+
+> **주의**: Google Cloud Console에 등록하는 redirect URI는 **BE 콜백**(`…/api/integrations/google/oauth/callback`)이다. FE `/integrations` 복귀는 내부 이동이라 Console 등록 대상이 아니다.
 
 ## 4. 마이그레이션 체크리스트 (#962)
 
