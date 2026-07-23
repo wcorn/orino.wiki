@@ -108,6 +108,17 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Memo-UI-Design)
 - [결정 기록](Memo-Open-Items)
 
+## 모듈 8: 일상기록 (Lifelog)
+
+지금 순간을 계속 기록(일기+인스타)하고, 흩어진 기록을 **하나의 흐름(예: 제주 여행)**으로 엮어 시간순 서사·지도로 다시 읽는다. 사진(다중)·본문·발생시각·위치·기분·태그를 담는 **Moment(기록)** + 수동 컬렉션 **Flow(흐름, N:M)**. 노트/메모 트리를 재사용하지 않는 독립 도메인, 사진은 self-hosted MinIO. 📝 기획 완료 (2026-07-24).
+
+- [유스케이스](Lifelog-Usecase)
+- [시스템 아키텍처](Lifelog-Architecture)
+- [데이터 모델링](Lifelog-Data-Model)
+- [API 설계](Lifelog-API-Spec)
+- [화면 설계](Lifelog-UI-Design)
+- [결정 기록](Lifelog-Open-Items)
+
 ## 모듈 3: Tools (보류)
 
 v2 검증 이후 재개 검토. 기획 문서는 보존된다.
