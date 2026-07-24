@@ -41,7 +41,7 @@
     ├── /planner/routines
     ├── /planner/todos
     ├── /planner/fixed-schedules
-    └── /planner/settings
+    └── /integrations
 ```
 
 ### 경로 규칙

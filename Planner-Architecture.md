@@ -82,17 +82,17 @@ planner/
 
 ```
 FE [Google 연결]
-  └─▶ GET /api/planner/google/oauth/url        (JWT 인증)
+  └─▶ GET /api/integrations/google/oauth/url        (JWT 인증)
         BE: state 생성(memberId 바인딩) → Redis 5분 저장
             scope = calendar + tasks, access_type=offline, prompt=consent
         ◀── { authorizationUrl }
   └─▶ 브라우저 리다이렉트 → Google 동의 화면
-        └─▶ GET /api/planner/google/oauth/callback?code&state   (permitAll: 브라우저 top-level redirect, JWT 헤더 없음)
+        └─▶ GET /api/integrations/google/oauth/callback?code&state   (permitAll: 브라우저 top-level redirect, JWT 헤더 없음)
               BE: state 검증 → memberId 복원 → code→token 교환
                   refresh_token → google_account(DB) 저장
                   access_token → Redis 캐시(TTL=expires_in)
                   primary calendar id / 기본 task list id 조회 저장
-              ◀── 302 redirect → FE(/planner?google=connected)
+              ◀── 302 redirect → FE(/integrations?google=connected)
 ```
 
 - `access_type=offline` + `prompt=consent` 로 **refresh token을 확실히 확보**한다.
@@ -135,7 +135,7 @@ FE [Google 연결]
 | 연결 해제 | Google `revoke` 호출 + DB row 삭제 + Redis access 삭제 |
 | OAuth CSRF | `state` 난수 + Redis 단명 저장 후 콜백 검증 |
 
-- **집 공인 IP 직결 환경**: 콜백 redirect URI는 `https://api.orino.dev/api/planner/google/oauth/callback`(+local). 모든 API는 JWT 인증 유지.
+- **집 공인 IP 직결 환경**: 콜백 redirect URI는 `https://api.orino.dev/api/integrations/google/oauth/callback`(+local). 모든 API는 JWT 인증 유지.
 
 ## 9. 인프라 / 시크릿
 

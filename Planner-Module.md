@@ -2,7 +2,7 @@
 
 > **한 줄**: 캘린더 · 주간 계획표 · 루틴은 실은 한 모듈이다. 좌측 「플래너」 **1탭 + 본문 상단 하위 탭**으로 통합하되, 세 영역의 **정체성(진실의 출처)** 은 하위 섹션으로 보존한다.
 >
-> **상태**: 좌측 탭 단일화 [#961](https://github.com/wcorn/orino/issues/961) · 연동 공용화 [#962](https://github.com/wcorn/orino/issues/962) · Epic [#963](https://github.com/wcorn/orino/issues/963). 세 하위 영역의 기능 자체는 모두 ✅ 구현 완료(2026-06).
+> **상태**: ✅ 통합 완료 — 좌측 탭 단일화 [#961](https://github.com/wcorn/orino/issues/961) · 연동 공용화 [#962](https://github.com/wcorn/orino/issues/962) 머지 (Epic [#963](https://github.com/wcorn/orino/issues/963)). 세 하위 영역의 기능 자체도 ✅ 구현 완료(2026-06).
 
 ## 1. 왜 통합인가
 
@@ -39,7 +39,7 @@
 
 ## 4. 연동(Google 연결)은 플래너 밖 공용
 
-Google **연결 자체**(OAuth url·callback·status·disconnect)는 캘린더·루틴·**복습→캘린더 미러링**이 모두 공유한다. 플래너 종속처럼 보이던 `/api/planner/google/*`를 **공용 네임스페이스 `/api/integrations/google/*`** 로 이전하고, 연동 설정 UI도 플래너 밖 공용 라우트 **`/integrations`**(사이드바 "연동 설정")로 옮긴다. 자세한 내용·마이그레이션 체크리스트는 [연동(Integrations)](Integrations) 참고.
+Google **연결 자체**(OAuth url·callback·status·disconnect)는 캘린더·루틴·**복습→캘린더 미러링**이 모두 공유한다. 플래너 종속처럼 보이던 `/api/planner/google/*`를 **공용 네임스페이스 `/api/integrations/google/*`** 로 이전했고, 연동 설정 UI도 플래너 밖 공용 라우트 **`/integrations`**(사이드바 "연동 설정")로 옮겼다(#962 완료). 자세한 내용은 [연동(Integrations)](Integrations) 참고.
 
 - 이전 대상 = **연결 그 자체만**. 캘린더 피드·이벤트·할일·루틴 엔드포인트(`/api/planner/*`)는 진짜 플래너 기능이라 유지.
 - **OAuth 콜백까지 완전 이전** → Google Cloud Console redirect URI 수동 전환 동반([#962](https://github.com/wcorn/orino/issues/962)).

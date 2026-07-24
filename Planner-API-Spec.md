@@ -23,10 +23,10 @@ OAuth 콜백을 제외한 모든 API는 인증 필요 (`Authorization: Bearer {a
 
 | Method | Path | 설명 |
 |--------|------|------|
-| GET    | `/api/planner/google/oauth/url` | 인증 URL 발급 (state 생성) |
-| GET    | `/api/planner/google/oauth/callback` | OAuth 콜백 (permitAll, 302 리다이렉트) |
-| GET    | `/api/planner/google/status` | 연동 상태 조회 |
-| POST   | `/api/planner/google/disconnect` | 연동 해제 (revoke + 삭제) |
+| GET    | `/api/integrations/google/oauth/url` | 인증 URL 발급 (state 생성) |
+| GET    | `/api/integrations/google/oauth/callback` | OAuth 콜백 (permitAll, 302 리다이렉트) |
+| GET    | `/api/integrations/google/status` | 연동 상태 조회 |
+| POST   | `/api/integrations/google/disconnect` | 연동 해제 (revoke + 삭제) |
 | GET    | `/api/planner/calendar` | 통합 피드(일정+할일+복습) |
 | POST   | `/api/planner/calendar/events` | 일정 생성 (Google) |
 | PATCH  | `/api/planner/calendar/events/{eventId}` | 일정 수정 (Google) |
@@ -44,7 +44,7 @@ OAuth 콜백을 제외한 모든 API는 인증 필요 (`Authorization: Bearer {a
 
 ### 3.1 인증 URL 발급
 ```
-GET /api/planner/google/oauth/url
+GET /api/integrations/google/oauth/url
 ```
 **Response 200**:
 ```json
@@ -54,14 +54,14 @@ GET /api/planner/google/oauth/url
 
 ### 3.2 콜백 (permitAll)
 ```
-GET /api/planner/google/oauth/callback?code={code}&state={state}
+GET /api/integrations/google/oauth/callback?code={code}&state={state}
 ```
 - state 검증 → code→token 교환 → refresh DB 저장, access Redis 캐시, primary calendar/task list 조회.
-- **302** redirect → `{FE}/planner?google=connected` (실패 시 `?google=error`).
+- **302** redirect → `{FE}/integrations?google=connected` (실패 시 `?google=error`).
 
 ### 3.3 연동 상태
 ```
-GET /api/planner/google/status
+GET /api/integrations/google/status
 ```
 **Response 200**:
 ```json
@@ -73,7 +73,7 @@ GET /api/planner/google/status
 
 ### 3.4 연동 해제
 ```
-POST /api/planner/google/disconnect
+POST /api/integrations/google/disconnect
 ```
 **Response 200**: `{ "code": "SUCCESS", "data": null }` — Google revoke + DB row 삭제 + Redis 정리.
 
@@ -175,6 +175,6 @@ DELETE /api/planner/tasks/{taskId}
 
 ## 7. 보안 / Security 설정 변경
 
-- `/api/planner/google/oauth/callback` 은 **permitAll** (브라우저 top-level redirect라 JWT 헤더 없음).
-- 나머지 `/api/planner/google/**`, `/calendar/**`, `/tasks/**` 는 인증 필요.
+- `/api/integrations/google/oauth/callback` 은 **permitAll** (브라우저 top-level redirect라 JWT 헤더 없음).
+- 나머지 `/api/integrations/google/**`, `/calendar/**`, `/tasks/**` 는 인증 필요.
 - Google 호출 실패는 502(PLN-ERR-004), `invalid_grant`는 401(PLN-ERR-005)로 매핑해 FE가 재연동 유도.

@@ -108,7 +108,7 @@ Base `/api`. 인증·에러·시간대(`X-Timezone`) 규약은 [Planner API](Pla
 | Method | Path | 설명 |
 |--------|------|------|
 | PUT | `/api/planner/reviews/mirror` | 미러 토글 `{ "enabled": true\|false }` |
-| GET | `/api/planner/google/status` | (확장) `reviewMirrorEnabled` 필드 추가 |
+| GET | `/api/integrations/google/status` | (확장) `reviewMirrorEnabled` 필드 추가 |
 
 - **PUT enable=true**: `review_calendar_id` 없으면 `calendars.insert`로 "orino 복습" 생성·저장 → 미연동 시 409 → PENDING 전 날짜 백필 reconcile → `review_mirror_enabled=1`.
 - **PUT enable=false**: 모든 mirror 이벤트 delete + row delete + `review_mirror_enabled=0`(캘린더는 보존).
@@ -118,7 +118,7 @@ Base `/api`. 인증·에러·시간대(`X-Timezone`) 규약은 [Planner API](Pla
 
 ## 7. 화면
 
-[Planner UI](Planner-UI-Design) 설정 화면(`/planner/settings`) 또는 Google 연결 카드에 토글 추가.
+[Planner UI](Planner-UI-Design) 설정 화면(`/integrations`) 또는 Google 연결 카드에 토글 추가.
 
 ```
 ┌─ Google 연동 ──────────────────────────┐
