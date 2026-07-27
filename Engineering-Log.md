@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-022](ELOG-022-node-fan-noise-power-tuning) | 2026-07 | 🔧 트러블슈팅 | 노드 팬 소음 — idle 부스트가 원인, 팬 하한은 EC가 결정 | idle(98%)인데 EPP=performance로 상시 풀부스트(4.4GHz)→발열→팬 3200rpm. Ansible `node_os`에 platform_profile=quiet + EPP=power(1차, PR #990)로 3200→2600rpm, scaling_max 2.2GHz 캡(2차, PR #991)으로 Tctl 61~70→50~52℃. 단 팬은 온도 아닌 EC 팬커브 하한(2600rpm)에 걸려 그 밑으론 sw 노브 없음(pwm/fan_curve 미노출) |
 | [ELOG-021](ELOG-021-auth-refresh-rotation-race) | 2026-07 | 🔧 트러블슈팅 | 리프레시 토큰 회전 레이스로 재로그인이 잦음 | 엑세스 30분·리프레시 14일로 TTL은 정상. `reissue`가 단일 사용 회전인데 재발급 호출이 탭 간 미조율(다중 탭/시작-인터셉터 겹침) → 서로를 무효화(`AUTH-ERR-002`)→ `/login`. Playwright로 stale 세션 401 재현. BE 30초 유예 창(직전 토큰 수렴) + FE Web Locks·BroadcastChannel 단일 재발급으로 조치 |
 | [ELOG-020](ELOG-020-alloy-river-helm-tpl-silent-noop) | 2026-06 | 🔧 트러블슈팅 | alloy config의 River `{{ }}`가 Helm tpl에 평가돼 조용히 미동작 | BE 로그 message 축약 stage.template이 배포 후 `template=""`로 비워짐 — alloy 차트가 configMap.content를 Helm tpl로 렌더해 River Go-template을 평가. fmt·sync 통과하지만 no-op. `{{ }}` 없는 `stage.output { source="message" }`로 전환 + 파드 로드값/실증 검증 |
 | [ELOG-019](ELOG-019-grafana-datasource-stale-pvc-drift) | 2026-06 | 🔧 트러블슈팅 | 로그 대시보드 "json parse 에러"에서 시작한 4겹 드리프트 | 수동 대시보드 `\| json`이 nginx 로그서 실패 → 표준 대시보드 datasource not found → sidecar reload 401(admin 비번 드리프트) → 500(stale PVC 교착). 뿌리는 persistence PVC가 코드와 어긋난 옛 상태 보존. 대시보드 일원화+admin SealedSecret+persistence 비활성화. datasource 3→5, Tempo/Thanos 85일만에 정상화 |
