@@ -1,10 +1,11 @@
-# API 설계: Study Planner (v2.5)
+# API 설계: Study Planner (v2.6)
 
 > **범위**: 학습 자료 CRUD + 노트(Notion 인라인 하위 페이지) + 플래시카드 CRUD + 복습 사이클 + 복습 캘린더.
 > 카테고리, 목표, 알림 등은 범위 외.
 > **v2.1**: 노트 단건(1:1) → 트리 CRUD. **v2.2**: 인라인 하위 페이지 방식 — **API 엔드포인트는 v2.1 그대로**, 본문 content 안 childPage 노드로 트리 표현.
 > **v2.3**: 순서 카드 도입 — **엔드포인트 추가 없음**. 카드 생성/수정/조회 페이로드에 `type`(BASIC/ORDERING)·`items`(JSON)를 추가하고 `back`을 nullable로 확장. 복습 평가(`/reviews/{id}/complete`)는 그대로.
 > **v2.4**: 양방향 짝 카드 — **엔드포인트 추가 없음**. 카드 생성 요청에 `bidirectional` 옵션(BASIC 전용) 추가 시 정·역방향 **카드 2개**를 생성해 응답한다. 카드 응답에 `siblingGroupId` 추가. 복습 완료 응답에 sibling burying으로 밀린 `buriedReviewIds` 추가.
+> **v2.6**: 카드 목록 탐색 — **엔드포인트 추가 없음**. `GET /materials/{id}/flashcards`에 검색(`q`)·필터(`type`/`review`)·정렬(`sort`)과 **커서(keyset) 페이지네이션**(`cursor`/`size`)을 추가하고, 응답에 `totalCount`·`nextCursor`·`hasNext`를 동봉한다. 커서 인코딩은 복습 목록과 공용 `KeysetCursor`를 쓴다. **스키마·복습 로직 변경 없음.** (#992)
 > **v2.5**: 복습 허브("오늘 복습" → "복습") — **조회 API 3종 추가**(`GET /reviews/summary` 현황 집계 + `GET /reviews/upcoming` 앞으로 목록 + `GET /reviews/completed` 완료 목록). 앞으로·완료는 **커서(keyset) 페이지네이션 + 무한 스크롤**. 세션(카드 넘기기)은 기존 `GET /reviews/today`를 그대로 쓰고 스코프(전체/밀림/자료별)는 클라이언트 필터. **복습 로직·평가·스키마 변경 없음.** 결정은 [Open Items §0-D](Study-Planner-Open-Items).
 
 Base URL: `/api`
@@ -39,7 +40,7 @@ Base URL: `/api`
 | GET    | `/api/planner/notes/{noteId}` | 노트 단건 조회 (content 포함) |
 | PATCH  | `/api/planner/notes/{noteId}` | 노트 수정 (title / content / parent / sort_order) |
 | DELETE | `/api/planner/notes/{noteId}` | 노트 삭제 (서브트리 cascade) |
-| GET    | `/api/planner/materials/{id}/flashcards` | 카드 목록 |
+| GET    | `/api/planner/materials/{id}/flashcards` | 카드 목록 (검색·필터·정렬 + 커서 페이징) |
 | POST   | `/api/planner/materials/{id}/flashcards` | 카드 생성 + 첫 복습 자동 생성 |
 | PATCH  | `/api/planner/flashcards/{id}` | 카드 수정 (type/front/back/items) |
 | DELETE | `/api/planner/flashcards/{id}` | 카드 삭제 (cascade) |
@@ -329,7 +330,21 @@ DELETE /api/planner/notes/{noteId}
 
 ```
 GET /api/planner/materials/{materialId}/flashcards
+  ?q=&type=all&review=all&sort=created_asc&cursor=&size=30
 ```
+
+**Query params** (v2.6, #992) — 검색·필터·정렬·페이징의 **SSOT는 서버**다. 페이징이 걸린 목록을 FE에서 다시 거르면 이미 로드된 페이지에만 적용되어 결과가 어긋나므로, 클라이언트는 재필터링하지 않는다.
+
+| 파라미터 | 값 | 기본 | 설명 |
+|---|---|---|---|
+| `q` | 문자열 | — | `front` · `back` · `items`(JSON) 부분일치. 대소문자 무관. 공백뿐이면 무시 |
+| `type` | `all` \| `basic` \| `order` \| `pair` | `all` | 복습 허브와 동일한 종류 축. `pair` = BASIC + `siblingGroupId IS NOT NULL` 파생, `basic` = 단방향 BASIC |
+| `review` | `all` \| `overdue` \| `today` \| `upcoming` | `all` | PENDING 복습 시각 구간. 경계는 사용자 시간대 자정 |
+| `sort` | `created_asc` \| `created_desc` | `created_asc` | 생성순만. **복습 임박순은 지원하지 않는다** — `nextReview`가 PENDING의 min이라 keyset 커서로 안정 페이징이 어렵고, 그 용도는 복습 허브(`/reviews/upcoming`)가 자료 필터와 함께 이미 제공한다 |
+| `cursor` | 불투명 문자열 | — | 이전 응답의 `nextCursor`를 그대로 전달 |
+| `size` | 1~100 | 30 | 범위를 벗어나면 잘림 |
+
+알 수 없는 `type`/`review`/`sort` 값이나 깨진 `cursor`는 400(`SP-ERR-002`).
 
 **Response 200**:
 ```json
@@ -373,12 +388,18 @@ GET /api/planner/materials/{materialId}/flashcards
         },
         "createdAt": "2026-05-18T09:00:00"
       }
-    ]
+    ],
+    "totalCount": 43,
+    "nextCursor": "MjAyNi0wNS0xOFQwOTowMDowMFp8MTI",
+    "hasNext": true
   }
 }
 ```
 
-- 정렬: 생성순 (`id` ASC)
+- 정렬: `sort` 파라미터 (기본 생성순 `created_at` ASC, `id` ASC 타이브레이크)
+- `totalCount`: **필터를 적용한** 총 개수(페이지 길이가 아님). 목록 상단 "N장" 표시용
+- `nextCursor`: `(created_at, id)` keyset을 base64로 인코딩한 불투명 문자열. 마지막 페이지면 생략. 형식은 내부 구현 세부사항이며 FE는 그대로 되돌려준다
+- `hasNext`: 다음 페이지 존재 여부
 - `type`: `BASIC` | `ORDERING`. `BASIC`이면 `items = null`, `ORDERING`이면 `back = null`
 - `items`(ORDERING): **항상 정답 순서**(index 0 = 1단계). 각 항목 `{ id, text }`. FE가 복습 시 셔플해서 표시
 - `siblingGroupId`(v2.4): 양방향 짝이 공유하는 키. 단독 카드는 `null`. 같은 값이면 서로 짝 카드
