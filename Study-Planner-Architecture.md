@@ -64,7 +64,8 @@ planner/
 ├── note/        # controller, service, dto (노트 트리 CRUD + 이동/정렬)
 ├── flashcard/   # controller, service, dto (카드 CRUD)
 └── review/      # controller, service, dto (오늘 복습, 평가)
-    └── sm2/     # SM-2 알고리즘 구현 (도메인 서비스)
+    ├── sm2/      # 간격·ease 계산 (SM-2 + Anki 등급별 배수, 도메인 서비스)
+    └── backfill/ # 간격 규칙 변경 시 기존 PENDING 일정 재계산 (기동 시 1회, 멱등)
 ```
 
 ## 3. 도메인 모델

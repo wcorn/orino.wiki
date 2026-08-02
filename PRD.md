@@ -130,29 +130,52 @@ orino는 개인용 서비스 플랫폼이다. 단일 사용자(본인)만 사용
                        ↺
 ```
 
-### 6.5 복습 알고리즘: SM-2 (v1과 동일)
+### 6.5 복습 알고리즘: SM-2 + Anki 등급별 배수
 
 **평가 입력**: Anki 표준 4단계 (Again/Hard/Good/Easy) — FSRS와 동일 입력 포맷.
 
-| 평가 | SM-2 q | 의미 |
-|------|--------|------|
-| AGAIN | 0 | 다시 (실패) |
-| HARD  | 3 | 어려움 |
-| GOOD  | 4 | 보통 |
-| EASY  | 5 | 쉬움 |
+| 평가 | 의미 | ease 변화 |
+|------|------|-----------|
+| AGAIN | 다시 (실패) | −0.20 |
+| HARD  | 어려움 | −0.15 |
+| GOOD  | 보통 | 0 |
+| EASY  | 쉬움 | +0.15 |
 
 **다음 간격 계산**:
 
 ```
-if q < 3 (AGAIN):
-    interval = 1, ease = max(prev_ease - 0.20, 1.30)
+if AGAIN:
+    interval = 1, ease = max(prev_ease - 0.20, 1.30)   # due는 당일 10분 뒤
 else:
-    if sequence == 1: interval = 1
-    elif sequence == 2: interval = 6
-    else: interval = round(prev_interval × prev_ease)
-    ease' = prev_ease + (0.1 - (5-q)·(0.08 + (5-q)·0.02))
-    ease  = max(ease', 1.30)
+    ease = max(prev_ease + delta, 1.30)                # 새 ease를 즉시 간격에 반영
+
+    good = 1                       if sequence == 1    # 고정 단계
+         = 6                       if sequence == 2    # 고정 단계
+         = round(prev_interval × ease)  otherwise
+
+    HARD = round(prev_interval × 1.2)  if sequence >= 3
+         = round(good × 0.5)           otherwise       # 고정 단계엔 곱할 직전 간격이 없다
+    GOOD = good
+    EASY = round(good × 1.3)
+    (모두 최소 1일)
 ```
+
+ease 2.50에서 Good만 눌러온 카드:
+
+| 회차 | Again | Hard | Good | Easy |
+|---|---|---|---|---|
+| 2회차 | 10분 | 3d | 6d | 8d |
+| 3회차 | 10분 | 7d | 15d | 21d |
+| 4회차 | 10분 | 18d | 38d | 52d |
+
+> **왜 순정 SM-2가 아닌가 (#1001)**: 교과서 SM-2는 q≥3에서 간격을 `직전간격 × 직전ease`로만 정해
+> **Hard/Good/Easy가 항상 같은 간격**이 된다. rating은 ease만 바꾸고 그 ease는 다음 회차에나 쓰여
+> 효과가 한 회차 늦다. 즉 채점 버튼이 당장은 아무 차이도 만들지 않는다. Anki가 SM-2에 등급별 간격
+> 배수(Hard 1.2배, Easy 보너스 1.3배)를 얹은 이유가 이것이라, 같은 처방을 따랐다.
+>
+> 규칙 변경 시점에 이미 잡혀 있던 PENDING 일정은 **직전 회차 기록(rating·간격·ease·완료시각)으로
+> 새 규칙을 다시 돌려 재계산**한다([Architecture](Study-Planner-Architecture) 참고). 옛 규칙이 놓은
+> 자리에 그대로 있는 행만 손대므로 sibling burying으로 옮겨진 일정은 보존되고, 여러 번 돌려도 멱등이다.
 
 **놓친 복습**: 별도 OVERDUE 상태 없음. `scheduled_at <= now AND status = PENDING`을 동적으로 "오늘 복습"으로 표시. 뒤늦게 완료해도 다음 복습은 `today + new_interval`로 잡는다.
 
