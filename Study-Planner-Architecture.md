@@ -176,15 +176,30 @@ SM-2로 다음 interval, ease 계산
   - flashcard_id = 기존과 동일
   - sequence = prev_sequence + 1
   - scheduled_at = computeScheduledAt(rating, next_interval, now)
-        AGAIN          → now + 10분            (분 단위 당일 재복습)
-        HARD/GOOD/EASY → (today + next_interval) 04:00   (일 단위, 롤오버)
+        AGAIN          → now + 10분                          (분 단위 당일 재복습)
+        HARD/GOOD/EASY → (학습일(now) + next_interval) 04:00  (일 단위, 롤오버)
   - interval_days = next_interval
   - ease_factor = new_ease
   - status = PENDING
 ```
 
-> 놓친 복습이 뒤늦게 완료되어도 다음 복습이 과거에 잡히지 않도록 **today/now 기준**으로 계산.
+> 놓친 복습이 뒤늦게 완료되어도 다음 복습이 과거에 잡히지 않도록 **학습일/now 기준**으로 계산.
 > 다중일 due는 복습 시각과 무관하게 해당 날짜 04:00(Anki "next day starts at" = 4AM과 동일).
+
+#### 학습일 (study day) — 하루의 경계는 04:00 (#1003)
+
+due 시각이 04:00 롤오버인데 "지금이 며칠인가"만 자정 기준이면 두 경계가 어긋난다. 새벽 1시에 공부한 게 다음 날 몫이 되어 첫 복습이 하루 밀리고, 실제로는 **30시간 넘게** 지나서야 다시 보게 된다.
+
+그래서 **모든 "오늘" 판정을 학습일로 통일**했다. 타임스탬프 T의 학습일은 `(T − 4h)의 날짜`다.
+
+| | 학습일 |
+|---|---|
+| 6/10 00:00 ~ 03:59 | **6/9** (아직 어젯밤) |
+| 6/10 04:00 ~ 23:59 | 6/10 |
+
+- 단일 출처는 `orino-common`의 `StudyDay` — BE 전체(복습·카드)가 이걸 쓴다. FE도 같은 규칙(`features/review/studyDay.ts`)으로 오늘/어제/내일 라벨과 캘린더 분류를 맞춘다
+- 적용 지점: 다음 복습 날짜, 첫 복습 날짜, 밀린 일수(`elapsed_days`), 짝 카드 미루기, 오늘 복습·허브 현황, **오늘 완료 수·밀림 경계**, 카드 목록의 복습 창(overdue/today/upcoming)
+- **마이그레이션 없음** — 04:00 정각인 기존 `scheduled_at`은 경계를 바꿔도 같은 날짜로 매핑된다(`D 04:00 − 4h = D 00:00` → D). 달라지는 건 자정~04:00 구간뿐이다
 
 ### 4.4 놓친 복습 / due 판정
 
