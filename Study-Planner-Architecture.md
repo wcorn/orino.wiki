@@ -272,10 +272,11 @@ features/
 **오늘 복습**
 ```
 1. GET /api/planner/reviews/today
-2. 카드 1장씩 표시 (앞면만)
-3. [답 보기] or Space → 뒷면 공개 + 4지선다 버튼 활성화
-4. [Again/Hard/Good/Easy] or 1/2/3/4 → POST /reviews/{id}/complete { rating }
-5. 응답 → 토스트 + 다음 카드로
+2. 카드 1장씩 표시 (앞면 + 답 적는 칸)
+3. 답을 적는다 (화면 전용 — 서버로 보내지 않는다)
+4. [답 보기] or ⌘/Ctrl+Enter → 뒷면 공개(내 답과 나란히) + 4지선다 버튼 활성화
+5. [Again/Hard/Good/Easy] or 1/2/3/4 → POST /reviews/{id}/complete { rating }
+6. 응답 → 토스트 + 다음 카드로 (적은 답은 여기서 사라진다)
 ```
 
 **복습 캘린더**
