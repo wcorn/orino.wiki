@@ -130,52 +130,60 @@ orino는 개인용 서비스 플랫폼이다. 단일 사용자(본인)만 사용
                        ↺
 ```
 
-### 6.5 복습 알고리즘: SM-2 + Anki 등급별 배수
+### 6.5 복습 알고리즘: Anki SM-2 스케줄러
+
+Anki의 SM-2 스케줄러(`rslib/src/scheduler/states/review.rs`)를 그대로 옮겼다. 상수·수식·하한 모두 Anki 기본값이다.
 
 **평가 입력**: Anki 표준 4단계 (Again/Hard/Good/Easy) — FSRS와 동일 입력 포맷.
 
-| 평가 | 의미 | ease 변화 |
+| 평가 | 의미 | ease 변화 (Anki 상수) |
 |------|------|-----------|
-| AGAIN | 다시 (실패) | −0.20 |
-| HARD  | 어려움 | −0.15 |
+| AGAIN | 다시 (실패) | −0.20 (`EASE_FACTOR_AGAIN_DELTA`) |
+| HARD  | 어려움 | −0.15 (`EASE_FACTOR_HARD_DELTA`) |
 | GOOD  | 보통 | 0 |
-| EASY  | 쉬움 | +0.15 |
+| EASY  | 쉬움 | +0.15 (`EASE_FACTOR_EASY_DELTA`) |
+
+ease 하한 1.30(`MINIMUM_EASE_FACTOR`), 시작값 2.50(`INITIAL_EASE_FACTOR`).
 
 **다음 간격 계산**:
 
 ```
 if AGAIN:
-    interval = 1, ease = max(prev_ease - 0.20, 1.30)   # due는 당일 10분 뒤
+    interval = 1, ease = max(prev_ease - 0.20, 1.30)      # due는 당일 10분 뒤(재학습)
 else:
-    ease = max(prev_ease + delta, 1.30)                # 새 ease를 즉시 간격에 반영
+    days_late = max(0, 예정일보다 늦게 본 일수)
 
-    good = 1                       if sequence == 1    # 고정 단계
-         = 6                       if sequence == 2    # 고정 단계
-         = round(prev_interval × ease)  otherwise
-
-    HARD = round(prev_interval × 1.2)  if sequence >= 3
-         = round(good × 0.5)           otherwise       # 고정 단계엔 곱할 직전 간격이 없다
-    GOOD = good
-    EASY = round(good × 1.3)
-    (모두 최소 1일)
+    hard = max(round(prev_interval × 1.2),                        prev_interval + 1)
+    good = max(round((prev_interval + days_late/2) × prev_ease),  hard + 1)
+    easy = max(round((prev_interval + days_late) × prev_ease × 1.3), good + 1)
 ```
 
-ease 2.50에서 Good만 눌러온 카드:
+세 가지가 핵심이다.
 
-| 회차 | Again | Hard | Good | Easy |
+1. **ease는 갱신 전 값**(`prev_ease`)을 간격에 쓴다. 평가로 바뀐 ease는 **다음 회차부터** 적용된다.
+   Anki `answer_easy`도 반환 상태의 ease만 올리고 간격엔 `self.ease_factor`를 쓴다.
+2. **하한**이 `hard < good < easy` 순서를 강제한다. 배수만으로는 반올림 탓에 뒤집히거나 같아질 수 있다.
+3. **밀린 일수 보너스** — 늦게 봤는데도 기억했다면 그만큼 더 벌린다. Good은 절반만, Easy는 전부, Hard는 반영하지 않는다.
+
+Anki의 학습 단계(learning steps)·졸업 간격은 두지 않는다. **카드 생성 시 1일 뒤 첫 복습**을 잡는 것이 졸업 간격 역할을 하고, 그 뒤로는 위 수식만 탄다(SM-2의 "2회차=6일" 같은 고정 단계 없음).
+
+ease 2.50에서 Good만 눌러온 카드(제때 복습):
+
+| 직전 간격 | Again | Hard | Good | Easy |
 |---|---|---|---|---|
-| 2회차 | 10분 | 3d | 6d | 8d |
-| 3회차 | 10분 | 7d | 15d | 21d |
-| 4회차 | 10분 | 18d | 38d | 52d |
+| 1d | 10분 | 2d | 3d | 4d |
+| 3d | 10분 | 4d | 8d | 10d |
+| 8d | 10분 | 10d | 20d | 26d |
+| 20d | 10분 | 24d | 50d | 65d |
 
 > **왜 순정 SM-2가 아닌가 (#1001)**: 교과서 SM-2는 q≥3에서 간격을 `직전간격 × 직전ease`로만 정해
 > **Hard/Good/Easy가 항상 같은 간격**이 된다. rating은 ease만 바꾸고 그 ease는 다음 회차에나 쓰여
-> 효과가 한 회차 늦다. 즉 채점 버튼이 당장은 아무 차이도 만들지 않는다. Anki가 SM-2에 등급별 간격
-> 배수(Hard 1.2배, Easy 보너스 1.3배)를 얹은 이유가 이것이라, 같은 처방을 따랐다.
+> 효과가 한 회차 늦다. 즉 채점 버튼이 당장은 아무 차이도 만들지 않았다. Anki가 SM-2를 그대로 쓰지
+> 않고 등급별 배수와 하한을 얹은 이유가 이것이다.
 >
-> 규칙 변경 시점에 이미 잡혀 있던 PENDING 일정은 **직전 회차 기록(rating·간격·ease·완료시각)으로
-> 새 규칙을 다시 돌려 재계산**한다([Architecture](Study-Planner-Architecture) 참고). 옛 규칙이 놓은
-> 자리에 그대로 있는 행만 손대므로 sibling burying으로 옮겨진 일정은 보존되고, 여러 번 돌려도 멱등이다.
+> 규칙 변경 시점에 이미 잡혀 있던 PENDING 일정은 **직전 회차 기록(rating·간격·ease·밀린 일수·완료시각)
+> 으로 새 규칙을 다시 돌려 재계산**한다([Architecture](Study-Planner-Architecture) 참고). 옛 규칙이
+> 놓은 자리에 그대로 있는 행만 손대므로 sibling burying으로 옮겨진 일정은 보존되고, 여러 번 돌려도 멱등이다.
 
 **놓친 복습**: 별도 OVERDUE 상태 없음. `scheduled_at <= now AND status = PENDING`을 동적으로 "오늘 복습"으로 표시. 뒤늦게 완료해도 다음 복습은 `today + new_interval`로 잡는다.
 
