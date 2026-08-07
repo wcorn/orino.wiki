@@ -4,6 +4,8 @@
 >
 > Liquibase: `047-create-travel-tables.yaml`(1·2·4단계) · `048-create-push-tables.yaml`(3단계).
 > 컨벤션 — 불리언은 **`BIT(1)`**(Hibernate `validate` 호환), 절대시각은 엔티티 `Instant` / DB `DATETIME(6)`, 단일 사용자지만 최상위 엔티티에 **`member_id` 스코프**를 둔다(`Note`·`Moment` 관례).
+>
+> 컬럼명은 **MySQL 8.4 예약어를 피한다.** 예약어를 쓰면 Liquibase가 만드는 DDL과 Hibernate가 만드는 SQL이 문법 오류로 깨진다(`manual` → `manual_entry`로 교체한 이유).
 
 ## 1. ERD
 
@@ -103,7 +105,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | photo_object_key | VARCHAR(512) | NULL | **MinIO에 캐시한 대표 사진** key |
 | photo_attribution | VARCHAR(500) | NULL | Google 사진 저작자 표기(필수) |
 | details_refreshed_at | DATETIME(6) | NULL | 영업시간·사진 갱신 시각. **+30일이 지나면 재조회**(§4.7) |
-| manual | BIT(1) | NOT NULL, DEFAULT b'0' | 직접 입력 여부(§2.3) |
+| manual_entry | BIT(1) | NOT NULL, DEFAULT b'0' | 직접 입력 여부(§2.3). **`manual`은 MySQL 8.4 예약어**라 쓸 수 없다 |
 | created_at / updated_at | DATETIME(6) | NOT NULL | |
 
 인덱스
