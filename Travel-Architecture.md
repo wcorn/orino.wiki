@@ -1,0 +1,252 @@
+# 시스템 아키텍처: 여행 (Travel)
+
+> [확정 명세 v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [데이터 모델](Travel-Data-Model) · [API 설계](Travel-API-Spec) · [화면 설계](Travel-UI-Design) · [결정 기록](Travel-Open-Items)
+
+## 1. 개요
+
+여행은 **독립 도메인**이다. 노트·메모·플래너 어느 것도 재사용하지 않는다. 재사용하는 것은 셋뿐이다 — **앱 셸(AppLayout/Sidebar)**, **사진 presigned 업로드 파이프라인**, **디자인 시스템**.
+
+```
+[FE React 19 + Vite 7]  ── PWA (Service Worker 신규)
+  ├─ /select 워크스페이스 선택 + 사이드바 스위처
+  ├─ features/travel — 보드·지도·장소·상세·도구
+  ├─ SW: ① 오프라인 조회 캐시(Workbox)  ② 웹푸시 수신·클릭 라우팅
+  └─ 사진: canvas 재인코딩(EXIF 제거)+썸네일 → presigned PUT (바이트 BE 미경유)
+        │  (인증 API: JWT)                                        │
+        ▼                                                         │
+[orino BE / orino-app-api]                                        │
+  ├─ Trip / Activity / Log CRUD (RDB)                             │
+  ├─ 외부 프록시 + Redis 캐시                                      │
+  │    ├─ Google Places (New)  검색·상세·사진                      │
+  │    ├─ Google Routes        도보·자동차 소요시간                 │
+  │    ├─ Open-Meteo           일자별·시간대별 예보                 │
+  │    └─ ECB                  환율                                │
+  ├─ presigned URL 발급 (AWS SDK v2 S3Presigner) ──────────────────┤
+  └─ 알림: 예약 테이블 + @Scheduled 폴링 → Web Push(VAPID)          │
+        │                                                          ▼
+[MySQL] trip · trip_activity · travel_place ·                [MinIO note-images 버킷]
+        trip_activity_log · trip_activity_photo ·             travel/ prefix
+        push_subscription · push_notification                (img.orino.dev 공개 read)
+[Redis] places · routes · weather · fx 캐시
+```
+
+## 2. 워크스페이스 분리
+
+앱은 **일상**과 **여행** 두 워크스페이스로 나뉜다. 데이터·API·도메인은 완전히 분리돼 있고, 공유하는 것은 인증과 앱 셸뿐이다.
+
+| 파일 | 변경 |
+|---|---|
+| `fe/src/pages/LoginPage.tsx` | 성공 시 `navigate("/home")` → `navigate("/select")` |
+| `fe/src/pages/LandingPage.tsx` | 인증 시 `<Navigate to="/home">` → `"/select"` |
+| `fe/src/app/router.tsx` | `/select`(PrivateRoute, **AppLayout 밖**), `/travel/*` 라우트 트리 추가 |
+| `fe/src/app/layout/Sidebar.tsx` | 최상단 워크스페이스 스위처 + `pathname.startsWith("/travel")`로 NAV_ITEMS 분기 |
+| `fe/src/app/routeImports.ts` | 여행 페이지 lazy import, `prefetchRoutes`에 `/travel` 홈·보드 추가 |
+
+- 로그인 직후 **항상** `/select`. 마지막 선택을 기억하지 않는다.
+- `/travel/*` 딥링크는 선택 화면으로 리다이렉트하지 않는다(푸시 알림 클릭이 여기로 들어온다).
+- 일상 라우트는 **하나도 건드리지 않는다.**
+
+### 2.1 라우트
+
+```
+/select                              WorkspaceSelectPage      (AppLayout 밖, 자체 헤더)
+/travel                              TravelHomePage           S-01
+/travel/trips                        TripListPage             S-02
+/travel/trips/new                    TripFormPage             S-03
+/travel/trips/:tripId/edit           TripFormPage             S-03 (수정)
+/travel/trips/:tripId/board          BoardPage                S-04  (?day=0..N|archive)
+/travel/trips/:tripId/map            BoardMapPage             S-05  (?day=)
+/travel/trips/:tripId/places         PlaceSearchPage          S-06
+/travel/activities/:activityId       ActivityDetailPage       S-07
+/travel/tools                        ToolsPage                S-08  (?tab=fx|weather)
+/travel/settings                     TravelSettingsPage       S-09
+```
+
+URL이 소유하는 상태: **선택 날짜(`?day=`) · 보드/지도 모드(경로) · 도구 탭(`?tab=`)**. 새로고침·뒤로가기에서 유지된다.
+
+## 3. 코드 배치
+
+### 3.1 BE (기존 멀티모듈 컨벤션)
+
+| 계층 | 위치 | 내용 |
+|---|---|---|
+| 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.planner.travel` | `Trip`, `TripActivity`, `TravelPlace`, `TripActivityLog`, `TripActivityPhoto` + Repository |
+| 알림 엔티티 | `ds.project.orino.domain.planner.push` | `PushSubscription`, `PushNotification` (**여행 전용 아님 — 공용 설계**) |
+| 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.travel` | Controller · Service · DTO (`trip` / `activity` / `place` / `log` / `tool` 하위 패키지) |
+| 외부 클라이언트 | `ds.project.orino.planner.travel.client` | `GooglePlacesClient`, `GoogleRoutesClient`, `OpenMeteoClient`, `EcbFxClient` — 전부 `RestClient` |
+| 푸시 | `ds.project.orino.planner.push` | `WebPushSender`, `NotificationScheduler`, `NotificationPlanner` |
+| 마이그레이션 | `orino-app-api/.../db/changelog/changes/` | `047-create-travel-tables.yaml`, `048-create-push-tables.yaml` |
+
+> 패키지는 기존 관례대로 `planner` 우산 아래 둔다(`domain.planner.note`·`domain.planner.lifelog`처럼 앱의 모든 기능이 `planner` 하위에 있다).
+> 응답/에러는 `CustomResponseCode`(성공) · `ErrorCode`(`GLB-ERR-XXX`, `CustomException`) 컨벤션 준수. 불리언 컬럼은 **`BIT(1)`** (Hibernate `validate` 호환 — [ELOG](Engineering-Log) 참고).
+
+### 3.2 FE (기존 feature 관례)
+
+```
+fe/src/features/travel/
+  api/{trips,activities,places,routes,logs,weather,fx,push}.ts
+  hooks/{useTrips,useTrip,useBoard,useActivityMutations,usePlaceSearch,useWeather,useFxRate,usePush}.ts
+  queryKeys.ts
+  lib/{tripStatus,activityOrder,travelMode,tripClock}.ts
+  board/{BoardHeader,DayTabs,ActivityRow,TravelTimeRow,AddSheet,TransportSheet,UndoSnackbar,BoardEmptyState}.tsx
+  board/{BoardMap,MapMarkerCard}.tsx
+  detail/{PlanSection,NotifySection,LogSection,PhotoGrid,PhotoViewer}.tsx
+  place/{PlaceSearchInput,PlaceResultCard,DatePickSheet}.tsx
+  tools/{FxCard,WeatherCard,TranslateCard}.tsx
+fe/src/pages/travel/{TravelHomePage,TripListPage,TripFormPage,BoardPage,BoardMapPage,PlaceSearchPage,ActivityDetailPage,ToolsPage,TravelSettingsPage}.tsx
+fe/src/pages/WorkspaceSelectPage.tsx
+```
+
+**디자인 시스템 추가 2건** (여행 전용이 아니라 `components/ui`에 들어간다):
+
+- `components/ui/bottom-sheet.tsx` — `AddSheet`/`TransportSheet`/`DatePickSheet`가 공유. base-ui `Dialog` + 하단 정렬. 모션은 `translateY(100%)→0` 180ms ease-out만.
+- `components/Toaster.tsx` + `shared/lib/toast.ts` — **실행취소 액션 지원**으로 확장.
+
+서버 상태는 TanStack Query, 화면 로컬 상태만 `useState`. 새 전역 상태 라이브러리를 넣지 않는다.
+
+## 4. 타임존 — 이 모듈에서 가장 틀리기 쉬운 곳
+
+§4.1이 정본이다. **일정 시각은 여행 타임존의 벽시계 시각으로 저장한다.**
+
+| | 저장 | 표시 | 이유 |
+|---|---|---|---|
+| 일정 날짜·시각 | `DATE` + `TIME` (UTC 변환 **안 함**) | 있는 그대로 | 서울에서 짜든 도쿄에서 보든 `10:30`은 `10:30`이어야 한다 |
+| 알림 발송 시각 | `DATETIME(6)` = **UTC Instant** | — | 실제 발송은 절대시각이어야 한다 |
+
+```
+발송시각(UTC) = ZonedDateTime.of(activity_date, start_time, ZoneId.of(trip.timezone))
+                  .minusMinutes(notifyMinutes)
+                  .toInstant()
+```
+
+- 여행 타임존을 바꾸면 `activity_date`/`start_time`은 **그대로 두고** `push_notification.scheduled_at`만 전량 재계산한다.
+- 여행 상태(예정/진행 중/완료)는 **저장하지 않는다.** 매 조회 시 `LocalDate.now(ZoneId.of(trip.timezone))`로 파생한다(§2.1). FE도 같은 규칙을 `lib/tripStatus.ts`에 둔다.
+- 보드 헤더의 `현지 09:42`는 FE가 `Intl.DateTimeFormat(timeZone)`으로 계산한다(`lib/tripClock.ts`). 기기 오프셋과 같으면 줄을 숨긴다.
+- **금지**: 일정 시각을 `Instant`로 저장하는 것. 타임존을 바꾸는 순간 모든 일정이 밀린다.
+
+## 5. 외부 연동
+
+전부 **BE 프록시**다. 브라우저가 외부 API를 직접 부르지 않는다 — 키 노출 방지, 쿼터·캐시 제어, CORS 회피.
+
+| 연동 | 용도 | 캐시 (Redis) | 키 |
+|---|---|---|---|
+| **Google Places (New)** | 목적지 도시 검색, 장소 검색(Text Search), 상세(영업시간·전화), 대표 사진 | 검색 결과 1h / 상세·사진 **30일**(§4.7) | API Key (SealedSecret) |
+| **Google Routes** | 도보·자동차 소요시간 | 좌표쌍+모드 기준 **30일** | 같은 키 |
+| **Open-Meteo** | 일자별 요약 + 시간대별 예보 | **6h**(§4.7) | 없음 (무료) |
+| **ECB** | 기준 환율 | **24h**(§4.7) | 없음 (무료) |
+
+### 5.1 Google 비용 통제 (중요)
+
+Places/Routes는 **호출당 과금**이다. orino의 비용 원칙([ELOG-008](ELOG-008-s3-request-cost))상 무방비 호출은 허용하지 않는다.
+
+- **모든 호출은 BE를 통과**하고 Redis 캐시를 먼저 본다. 캐시 미스만 외부로 나간다.
+- 장소는 한 번 검색해 `travel_place`에 **영구 저장**한다(이름·주소·좌표·google_place_id). 이후 조회는 DB만 본다. 영업시간·사진만 30일 만료 후 재조회.
+- **장소 사진은 MinIO에 캐시한다.** Google Place Photos는 요청당 과금이 크고 URL이 단기 만료라, BE가 1회 받아 MinIO(`travel/places/{placeId}.jpg`)에 저장하고 이후 `img.orino.dev`로 서빙한다. 30일 후 갱신.
+- **이동시간은 Routes 대신 직선거리 폴백을 먼저 시도할 수 있게 설계한다.** 캐시 미스 + 쿼터 초과 시 `약 N.Nkm`(§4.4)로 자연 열화한다.
+- 일별 호출 상한을 애플리케이션 레벨에서 건다(초과 시 폴백). Google Cloud 콘솔의 예산 알림도 함께 설정한다.
+
+### 5.2 이동시간 계산 파이프라인
+
+§4.4의 규칙을 BE가 전부 수행하고, **보드 조회 응답에 계산 결과를 함께 내려준다.** FE가 leg마다 별도 호출하지 않는다 — 그래야 오프라인에서 보드 응답 캐시만으로 이동시간이 함께 보인다(§4.6).
+
+```
+보드 조회
+  → 해당 날짜 일정을 sort_order 순으로 정렬
+  → 장소 있는 일정만 남긴다 (장소 없는 일정은 건너뛴다)
+  → 인접 쌍마다:
+       직선거리(Haversine) 계산
+       ≤ 1.5km → WALK / > 1.5km → DRIVE
+       Redis 캐시 조회: travel:leg:{lat,lng}:{lat,lng}:{mode}
+         hit  → 사용
+         miss → Google Routes 호출 → 캐시 저장
+         실패 → { fallback: true, distanceM } (FE가 "약 N.Nkm" 표기)
+  → legs[] 를 응답에 포함
+```
+
+캐시 키는 좌표를 소수 5자리로 반올림해 만든다. 순서·장소가 바뀌면 인접 쌍 자체가 달라지므로 키가 자연히 바뀐다 — **명시적 무효화가 필요 없다**(§1.3의 "순서·장소 변경 전까지 재조회 안 함"이 캐시 키 설계로 충족된다).
+
+### 5.3 구글 지도 딥링크
+
+앱 내 계산과 무관하게 **항상 대중교통**(§4.5). 좌표로 전달한다.
+
+```
+https://www.google.com/maps/dir/?api=1
+  &origin={lat},{lng}&destination={lat},{lng}&travelmode=transit
+```
+
+## 6. 알림 (웹푸시)
+
+리포에 푸시 인프라가 **전혀 없다**. Service Worker·VAPID·구독 저장·발송 스케줄러가 전부 신규다. 플랫폼이 **Android Chrome 확정**(iOS 제외)이라 표준 Web Push로 충분하다.
+
+```
+[등록]  FE: SW 등록 → Notification.requestPermission()
+            → pushManager.subscribe({ applicationServerKey: VAPID 공개키 })
+            → POST /api/travel/push/subscriptions { endpoint, keys }
+        BE: push_subscription 저장 (endpoint SHA-256 해시로 유니크)
+
+[예약]  일정 저장/수정/정렬/타임존 변경 시 (§4.2 트리거)
+        BE: 해당 일정의 PENDING 알림 전량 CANCELED → 다시 계산해 INSERT
+            · ACTIVITY   = 시작시각 − notifyMinutes
+            · DEPARTURE  = 시작시각 − 이동시간 − 5분   (이전 장소 필요)
+            · MORNING    = 여행 기간 매일 현지 08:00   (일정 0건인 날은 생성 안 함)
+
+[발송]  @Scheduled(fixedDelay = 30s)
+        BE: status=PENDING AND scheduled_at <= now() 조회
+            → 발송 시점에 payload 조립(제목·시각은 최신 DB 값)
+            → 구독별 Web Push 전송 → SENT / FAILED
+            → 410 Gone·404 응답이면 구독 삭제
+
+[수신]  SW: push 이벤트 → showNotification(deepLink)
+            notificationclick → clients.openWindow('/travel/activities/{id}')
+```
+
+- **payload는 저장하지 않고 발송 시점에 조립한다.** §4.2 재계산 트리거에 "제목 변경"이 없으므로, 저장해두면 제목만 고친 일정이 옛 제목으로 알림된다.
+- 스케줄러는 `HolidayScheduler` 선례를 따른다. **replica 1 전제** — 다중 replica가 되면 중복 발송하므로 그때 락(DB 조건부 UPDATE)을 넣는다([결정 기록](Travel-Open-Items) 참조).
+- VAPID 키쌍은 **SealedSecret**으로 관리하고 원본은 `.secrets`에 기록한다.
+- 아침 요약(§4.3)은 여행 생성·기간 변경 시 기간 전체를 한 번에 예약하고, 발송 직전 그날 일정 수를 다시 세어 0건이면 스킵한다.
+
+## 7. 오프라인 (§4.6)
+
+**조회 전용이다. 편집 큐잉·나중 동기화는 하지 않는다.** 이것이 설계를 극적으로 단순하게 만든다 — 충돌 해소가 아예 없다.
+
+- Service Worker는 웹푸시와 **공유**한다. `vite-plugin-pwa`(Workbox)를 도입해 앱 셸 precache + 커스텀 SW로 push 핸들러를 함께 담는다.
+- `GET /api/travel/**` 는 **NetworkFirst + 캐시 폴백**. 진행 중·예정 여행의 보드/상세는 온라인일 때 자연스럽게 캐시에 적재된다.
+- 편집 mutation은 **진입 자체를 막는다**(`navigator.onLine` + `online`/`offline` 이벤트). 버튼 비활성 + 배너. 요청이 나가지 않으므로 실패 복구 로직도 없다.
+- 지도·장소 검색·시간대별 예보 갱신은 오프라인에서 진입 불가(§4.6).
+- SW 도입은 **일상 워크스페이스에도 영향을 준다**(앱 전체가 SW 아래로 들어간다). 배포 후 stale 캐시 리스크가 있으므로 `skipWaiting` + 버전 갱신 시 새로고침 유도를 함께 넣는다.
+
+## 8. 사진 — 기존 파이프라인 재사용
+
+일상기록이 이미 쓰는 경로를 그대로 쓴다. **버킷·인프라 변경 없이 `travel/` prefix만 추가.**
+
+- FE `POST /api/travel/images/upload-url` → `{ uploadUrl, publicUrl, objectKey }`
+- FE가 presigned URL로 **바이트를 MinIO에 직접 PUT**(BE는 데이터 경로 밖)
+- **EXIF 제거는 canvas 재인코딩으로 자연 달성**된다(§2.5). 원본을 그대로 올리지 않는다.
+- 썸네일도 FE가 canvas로 생성해 2-key 업로드(일상기록과 동일).
+- 저장은 `note-images` 버킷 `travel/activities/{activityId}/{uuid}.jpg`
+- **기록 저장과 사진 업로드를 분리한다** — 사진이 실패해도 평점·메모는 이미 저장돼 있어야 한다(§5.1 단계 4 위험 대응).
+- MinIO는 클러스터 내부라 **요청 과금이 없다**([ELOG-008](ELOG-008-s3-request-cost)의 S3 요청료는 AWS S3 이야기). 용량만 모니터링.
+
+> ⚠️ HEIC는 브라우저 canvas가 디코드하지 못한다(Safari 제외). 타깃이 Android Chrome이라 실사용상 문제되지 않지만, 디코드 실패 시 "지원하지 않는 형식" 안내로 처리한다.
+
+## 9. 지도
+
+일상기록의 `features/lifelog/flow/FlowMap.tsx`와 **같은 방식**(react-leaflet + OSM 타일). 새 지도 라이브러리를 넣지 않는다.
+
+- 타일: `https://tile.openstreetmap.org/{z}/{x}/{y}.png` — **attribution 필수**
+- 마커: `var(--primary)` 토큰 사용 (FlowMap의 `#8b00ff` 하드코딩은 레거시, 따라하지 않는다)
+- 연결선: `Polyline` 직선, `vector-effect: non-scaling-stroke`
+- `fitBounds` 여백 10%(§1.4)
+
+## 10. 단계별 도입 순서
+
+[확정 명세 §5](Travel-Spec-v2)의 단계에 인프라 도입 시점을 매핑한 것이다.
+
+| 단계 | 신규 인프라 | 비고 |
+|---|---|---|
+| 1 (8/7–8/24) | 없음 | 순수 CRUD. **목적지는 수동 입력 + 타임존·통화 Select**로 시작하고 Places 연동은 2단계 |
+| 2 (8/25–9/14) | Google Cloud 프로젝트 · Places/Routes 키 · Redis 캐시 | 여기서 처음 유료 API가 붙는다 |
+| 3 (9/15–9/28) | Service Worker · VAPID 키(SealedSecret) · 알림 스케줄러 | 가장 무거운 단계. 실기기 3일 연속 검증 필수 |
+| 4 (9/29–10/12) | Workbox 오프라인 캐시 · MinIO `travel/` prefix | SW는 3단계에서 이미 서 있다 |
+
+> 1단계에서 목적지 검색을 빼는 것은 명세 §3(S-03)의 "목적지 검색 → …" 순서를 **어기지 않는다** — 화면 순서는 그대로 두고 입력 수단만 2단계에 교체한다. 1단계 마감 기준이 "도쿄 일정을 **텍스트만으로** 끝까지 만들 수 있다"이므로 정합한다. ([결정 기록 D-6](Travel-Open-Items))
