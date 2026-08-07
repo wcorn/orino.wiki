@@ -91,9 +91,11 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 
 - [유스케이스](Day-Plan-Usecase) · [시스템 아키텍처](Day-Plan-Architecture) · [데이터 모델링](Day-Plan-Data-Model) · [API 설계](Day-Plan-API-Spec) · [화면 설계](Day-Plan-UI-Design) · [결정 기록](Day-Plan-Open-Items)
 
-## 모듈 7: 메모 (Memo)
+## 모듈 7: 메모 (Memo) — ⚠️ 폐기, 노트로 흡수 (2026-07-06)
 
-학습 자료와 무관하게 아무 때나 적는 **독립 메모장**. Notion 스타일 트리 + Tiptap 에디터 + 자동 저장. Study Planner 노트의 에디터 엔진을 재활용하되, 자료에 종속되지 않는 최상위 메모를 별도 테이블·API·라우트로 다룬다. 기획 진행 중.
+별도 모듈로 만들지 않았다. `note.material_id`를 nullable로 완화해 **자료 종속 노트(material_id 있음)와 독립 노트(NULL)를 한 도메인으로 통합**했다(#740, PR #741). `memo` 테이블·`/api/memos`·`/memo` 라우트는 **존재하지 않는다** — 진입은 `/notes`, 사이드바는 "노트"다. 현행 노트 설계는 모듈 2의 [시스템 아키텍처](Study-Planner-Architecture) · [데이터 모델링](Study-Planner-Data-Model) · [API 설계](Study-Planner-API-Spec)에 있다.
+
+아래는 분리 시절(Epic #718)의 기록으로 보존한다.
 
 - [유스케이스](Memo-Usecase)
 - [시스템 아키텍처](Memo-Architecture)

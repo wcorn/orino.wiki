@@ -553,9 +553,10 @@ Todomate의 루틴/고정 일정처럼, 시작일~종료일 + 반복 규칙을 �
 > API `/api/notes`, 라우트 `/notes`, 사이드바 "노트". 아래 설계 문서는 분리 시절(Epic #718)의 기록이다.
 
 
-> **상태: 기획 진행 중**
+> **상태: 폐기 — 노트로 흡수됨 (2026-07-06, #740)**. 별도 `memo` 테이블·API·라우트는 존재하지 않는다. 독립 메모는 `material_id`가 NULL인 **노트**이고, 진입은 `/notes`다.
 >
-> 상세 설계는 [유스케이스](Memo-Usecase) · [아키텍처](Memo-Architecture) · [데이터 모델](Memo-Data-Model) · [API](Memo-API-Spec) · [화면](Memo-UI-Design) · [결정 기록](Memo-Open-Items)에 있다.
+> 아래는 **분리 시절(Epic #718)의 기록**이다. 현행 노트 설계는 [Study Planner](Study-Planner-Architecture) 문서를 본다.
+> 보존된 설계 문서: [유스케이스](Memo-Usecase) · [아키텍처](Memo-Architecture) · [데이터 모델](Memo-Data-Model) · [API](Memo-API-Spec) · [화면](Memo-UI-Design) · [결정 기록](Memo-Open-Items)
 
 ### 11.1 목표
 
