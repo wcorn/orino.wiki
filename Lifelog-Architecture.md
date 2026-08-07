@@ -29,7 +29,7 @@ BE는 멀티모듈(`orino-app-api` / `orino-domain-rdb` / `orino-domain-redis` /
 | 계층 | 위치 | 내용 |
 |------|------|------|
 | 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.planner.lifelog` | `Moment`, `MomentPhoto`, `MomentTag`, `Flow`, `FlowMoment` + `Mood`/`FlowStatus` enum + Repository ✅(#950) |
-| 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.lifelog` | Controller · Service · DTO (moment / flow / geocode / image 하위 패키지) |
+| 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.lifelog` | Controller · Service · DTO (moment / flow / geocode / image 하위 패키지) ✅(#951 #952 #953 #954) |
 | 마이그레이션 | `orino-app-api/src/main/resources/db/changelog/changes/` | `046-create-lifelog-tables.yaml` ✅(#950) |
 
 > 패키지는 기존 관례대로 `planner` 우산 아래 둔다(`domain.planner.note`·`orino.planner.image`처럼 앱의 모든 기능이 `planner` 하위에 있다).
