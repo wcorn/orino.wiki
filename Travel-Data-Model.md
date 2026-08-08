@@ -207,7 +207,9 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | 일차 번호 | `activity_date − start_date + 1` | 동일 |
 | 이동시간 | Haversine → 모드 판정 → Routes 캐시 | BE, 보드 응답에 포함 |
 | `⭐ 좋았던 곳` | 이전 여행 `rating >= 4` 존재 여부 | BE, 장소 검색 응답에 포함 |
-| 오프라인 저장 용량 | Cache Storage / IndexedDB 실측 | FE (S-09) |
+| 오프라인 저장 용량 | Cache Storage / IndexedDB 실측(`navigator.storage.estimate()`) | FE (S-09) |
+
+> 런타임 캐시 이름(`travel-api`)은 `shared/lib/cacheNames.ts` 한 곳에 둔다. 서비스워커와 설정 화면이 각자 문자열을 들면 한쪽만 고쳤을 때 **화면은 "저장된 것 없음"이라 하고 캐시는 계속 쌓인다**.
 
 ## 4. 마이그레이션 순서
 
