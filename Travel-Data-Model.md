@@ -147,7 +147,13 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 
 - 최대 10장·15MB 제한은 **애플리케이션 검증**(§2.5).
 - EXIF는 FE canvas 재인코딩으로 이미 제거된 상태로 올라온다. 위치정보 컬럼을 두지 않는다(§1.6 — 사진 위치정보 활용 없음).
-- `object_key`만 저장하고 공개 URL은 `img.orino.dev` + key로 조립한다(호스트 하드코딩 회피).
+  - **원본도 재인코딩한다.** 파일을 그대로 올리면 촬영 위치가 따라간다. 재인코딩 결과가 JPEG이라 업로드 URL 발급은 `image/jpeg`만 받는다.
+  - 단 **orientation은 버리기 전에 적용**한다(`createImageBitmap(file, { imageOrientation: "from-image" })`). 회전 플래그만 떨구면 아이폰 세로 사진이 눕는다 — 정보를 지우는 것과 그림을 망치는 것은 다르다.
+  - `width`/`height`는 **재인코딩 후** 크기다(원본은 긴 변 2560px로 축소). DB 값과 실제 오브젝트가 어긋나면 안 된다.
+- `object_key`만 저장하고 공개 URL은 `img.orino.dev` + key로 조립한다(호스트 하드코딩 회피). **응답에는 key가 아니라 URL을 담는다** — 조립 규칙이 화면마다 흩어지면 환경이 바뀔 때 한 곳만 고쳐도 나머지가 깨진다.
+- key prefix는 원본 `travel/activities/{activityId}/`, 썸네일 `travel/thumbs/{activityId}/`. MinIO·버킷·자격증명은 노트/일상기록 이미지와 공유하고 prefix만 가른다.
+- `thumb_key`는 NULL을 허용한다 — **썸네일만 실패할 수 있다.** 그때는 화면이 원본을 줄여 쓴다.
+- 사진은 일정이 아니라 **기록**에 매달린다. 평점·메모 없이 사진만 올리면 빈 기록을 만들어 붙이고, 반대로 평점·메모를 다 지워도 **사진이 남아 있으면 기록 행을 지우지 않는다**(지우면 CASCADE로 사진까지 날아간다).
 
 ### 2.6 push_subscription (공용)
 
@@ -211,6 +217,6 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `048-create-push-subscription.yaml` | 3 | `push_subscription` |
 | `049-create-push-notification.yaml` | 3 | `push_notification` |
 | `050-create-trip-activity-log.yaml` | 4 | `trip_activity_log` |
-| (예정) `trip_activity_photo` | 4 | 사진은 별도 이슈에서 얹는다 |
+| `051-create-trip-activity-photo.yaml` | 4 | `trip_activity_photo` |
 
 > 1단계에서 `travel_place`를 미리 만드는 이유: `trip.destination_place_id`·`trip_activity.place_id` FK를 나중에 추가하면 ALTER가 필요하다. 테이블은 처음부터 두고 2단계에 **쓰기 시작**한다.

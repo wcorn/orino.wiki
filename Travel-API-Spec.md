@@ -344,27 +344,35 @@ ECB 기준. 캐시 24시간.
 ```
 - **보드 목록에도 `log`를 통째로 싣는다.** 보드 응답이 곧 오프라인 캐시라(§S-04), `hasLog`만 내려주면 비행기 모드에서 "기록 있음"만 뜨고 내용은 못 본다
 
-### POST `/api/travel/images/upload-url`
+### POST `/api/travel/activities/{activityId}/photos/upload-url`
 ```jsonc
 // Request
-{ "contentType": "image/jpeg", "kind": "ORIGINAL", "activityId": 91 }  // kind: ORIGINAL | THUMB
+{ "contentType": "image/jpeg", "kind": "ORIGINAL" }  // kind: ORIGINAL | THUMB
 // Response.data
 { "uploadUrl": "https://minio…/note-images/travel/activities/91/uuid.jpg?X-Amz-…",
-  "publicUrl": "https://img.orino.dev/travel/activities/91/uuid.jpg",
+  "publicUrl": "https://img.orino.dev/note-images/travel/activities/91/uuid.jpg",
   "objectKey": "travel/activities/91/uuid.jpg" }
 ```
+- `image/jpeg`만 받는다 — canvas 재인코딩으로 EXIF를 떨군 결과가 JPEG이다. 원본 형식을 허용하면 재인코딩을 건너뛴 파일이 위치정보를 달고 올라온다
+- 발급 단계에서도 **소유권과 여행 시작일을 본다.** 남의 일정 경로에 올릴 수 없어야 하고, 어차피 등록이 거부될 사진을 올리게 하지 않는다
 
 ### POST `/api/travel/activities/{activityId}/photos`
 업로드 완료 후 메타 등록. **성공한 파일만 보낸다** — 실패한 파일은 FE가 재시도 목록에 남긴다(§2.5).
 
 ```jsonc
 { "photos": [ { "objectKey": "travel/…/a.jpg", "thumbKey": "travel/…/a_t.jpg",
-                "width": 4032, "height": 3024 } ] }
+                "width": 2560, "height": 1920 } ] }
+// Response.data — 그 일정의 사진 전체(업로드 순서)
+[ { "id": 1, "url": "https://img.orino.dev/…/a.jpg",
+    "thumbUrl": "https://img.orino.dev/…/a_t.jpg", "width": 2560, "height": 1920 } ]
 ```
-- 기존 장수 + 요청 장수 > 10이면 400.
+- 기존 장수 + 요청 장수 > 10이면 400(`TRAVEL-ERR-013`). **부분 반영하지 않는다** — 화면과 서버 장수가 어긋난다
+- `thumbKey`는 null 가능(썸네일만 실패할 수 있다)
+- 평점·메모가 없으면 빈 기록을 만들어 붙인다 — 사진만 남기는 것도 기록이다
+- 여행 시작 전이면 400(`TRAVEL-ERR-012`)
 
 ### DELETE `/api/travel/photos/{photoId}`
-행 삭제 + MinIO 객체 삭제.
+행 삭제 + MinIO 객체 삭제. **오브젝트 삭제는 best-effort다** — 실패해도 행은 지운다. 반대로 하면 화면에서 지운 사진이 새로고침에 되살아난다.
 
 ---
 
@@ -379,7 +387,9 @@ ECB 기준. 캐시 24시간.
 | 기간 밖 날짜로 일정 이동 | 400 | |
 | 기간 단축인데 `confirmArchive` 없음 | 409 | 이동 예정 건수를 함께 반환 |
 | 이동시간 단건 조회에서 좌표 없음 · 보관함 일정 | 400 | `TRAVEL-ERR-009`. 화면에도 그 구간의 이동시간 행이 없다 |
-| 사진 10장 초과 · 15MB 초과 | 400 | |
+| 사진 10장 초과 | 400 | `TRAVEL-ERR-013` |
+| 15MB 초과 | — | FE가 고르는 순간 거른다(서버까지 오지 않는다) |
+| 없는 사진 삭제 · 남의 사진 | 404 | `TRAVEL-ERR-014` |
 | 여행 시작일 이전 기록 저장 | 400 | `TRAVEL-ERR-012` |
 | 외부 API 실패(Places·Routes·날씨·환율) | 200 | **에러로 만들지 않는다.** 폴백값 + `fallback: true`로 화면이 계속 동작해야 한다 |
 | 푸시 구독 만료(410/404) | — | 서버가 구독 행을 삭제하고 조용히 넘어간다 |
