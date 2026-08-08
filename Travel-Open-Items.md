@@ -62,9 +62,22 @@
 - **결정**: 순서 변경 시 해당 날짜 행 전체에 `sort_order`를 0..n-1로 다시 부여한다.
 - **근거**: 하루 일정은 10건 남짓이다. [데이터 그리드 #778](https://github.com/wcorn/orino/issues/778)의 gap index 논의는 대량 행 삽입 상황이라 여기와 다르다. 드래그 결과는 어차피 배열 전체를 보내므로(§API `/activities/order`) 재인덱싱이 오히려 단순하다.
 
-### D-12. Google 장소 사진은 **MinIO에 캐시**한다
-- **결정**: BE가 Place Photos를 1회 받아 `travel/places/{placeId}.jpg`로 저장하고 이후 `img.orino.dev`로 서빙. 30일 후 갱신.
-- **근거**: Place Photos는 요청당 과금이 크고 URL이 단기 만료라 클라이언트가 매번 부르면 비용이 튄다. MinIO는 클러스터 내부라 요청 과금이 없다([ELOG-008](ELOG-008-s3-request-cost)의 요청료는 AWS S3 이야기).
+### ~~D-12. Google 장소 사진은 **MinIO에 캐시**한다~~ → **철회 (D-16으로 대체)**
+- ~~**결정**: BE가 Place Photos를 1회 받아 저장하고 `img.orino.dev`로 서빙. 30일 후 갱신.~~
+- **철회 사유(2026-08-09)**: 구글 약관상 **허용되지 않는다.** [ToS](https://cloud.google.com/maps-platform/terms) §3.2.3(b)는 Service Specific Terms가 명시적으로 허용한 것 외의 캐싱을 금지하고, [SST](https://cloud.google.com/maps-platform/terms/maps-service-terms) §14.3이 Places에 허용하는 것은 **위경도 30일**뿐이다(`place_id`는 무기한). [Place Photos 문서](https://developers.google.com/maps/documentation/places/web-service/place-photos)는 *"You cannot cache a photo name."*까지 못박는다.
+- 근거로 삼았던 "성능 목적 30일 캐시"는 [2018년판](https://developers.google.com/maps/terms-20180207) §10.5(d)의 조항이고 현행에는 없다 — API별 화이트리스트로 바뀌었다. 상세는 [#1102](https://github.com/wcorn/orino/issues/1102).
+
+### D-16. 장소 사진은 **넣지 않는다**
+- **결정**: 사진 기능을 도입하지 않는다. `photoUrl` 필드는 응답에 남지만 항상 null이다.
+- **근거**: 캐시는 약관 밖이고(D-12 철회), 캐시 없이 가면 **노출당 유료 호출**이라 애초에 피하려던 비용 문제로 돌아간다. 사진 없이도 검색·담기·상세는 전부 동작하고, 에픽의 "잘라낼 순서"에서도 사진이 맨 앞이었다.
+- **비고**: 구현했던 PR([#1100](https://github.com/wcorn/orino/pull/1100))은 머지하지 않고 닫았다.
+
+### D-17. 여행 지도는 **Google Maps**를 쓴다 (일상기록은 leaflet 유지)
+- **결정**: `TripDayMap`(S-05)·`PlacePreviewMap`(S-07)을 leaflet/OSM에서 Maps JavaScript API로 교체한다. 일상기록 지도는 그대로 leaflet.
+- **근거**: [ToS](https://cloud.google.com/maps-platform/terms)의 "No Use With Non-Google Maps"가 금지하는 것은 비구글 지도 **"위에(on)"**가 아니라 **"with or near"**다. 일정 상세는 주소·영업시간·전화(Places)가, 지도 화면은 이동시간(Routes)이 지도 옆에 있어 **배치를 떼어놓는 것으로는 풀리지 않는다.** Routes도 같은 조항이라 한 번에 정리된다.
+- 비용은 문제가 아니다 — [Dynamic Maps는 월 10,000회 무료](https://developers.google.com/maps/billing-and-pricing/pricing), 1인 앱은 월 수백 회라 $0이다.
+- 일상기록 지도는 **Nominatim(OSM) 데이터**라 이 제약과 무관하다.
+- **비고**: 브라우저 키는 Terraform(`gcp-maps.tf`), Map ID는 콘솔(Terraform 리소스 없음). 로더는 반드시 `callback=`으로 준비를 기다려야 한다 — `script.onload` 시점에는 `google.maps.Map`이 아직 없어 `Map is not a constructor`로 죽는다([#1113](https://github.com/wcorn/orino/pull/1113)).
 
 ### D-13. 오프라인은 **조회 전용 + 편집 진입 차단**. 큐잉 없음
 - **결정**: SW가 `GET /api/travel/**`를 NetworkFirst로 캐시하고, 편집 mutation은 UI 단계에서 막는다. 오프라인 중 변경을 쌓아뒀다 나중에 보내지 않는다.
