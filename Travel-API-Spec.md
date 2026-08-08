@@ -252,7 +252,7 @@ S-06. 결과 20개(§S-06). 검색은 `tripId`의 목적지 좌표를 중심으�
     "category": "전망대", "address": "…", "rating": 4.4,
     "photoUrl": "https://img.orino.dev/travel/places/ChIJ….jpg",  // MinIO 캐시. 없으면 null
     "lat": 35.65, "lng": 139.70,
-    "loved": true }                    // 이전 여행 평점 4 이상 → ⭐ 좋았던 곳 배지
+    "lng": 139.7966 }                  // photoUrl은 항상 null (장소 사진 미도입, D-16)
 ]
 ```
 - 검색 결과 캐시 1시간, 장소 상세·사진 캐시 30일(§4.7).

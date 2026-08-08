@@ -174,7 +174,7 @@
 - 최근 검색어 5개(쿼리 비었을 때만): 칩 `rounded-full border bg-card px-2.5 py-1 text-[13px]` + `Clock` 12
 - 결과 카드(20개): `flex items-center gap-3 rounded-xl border bg-card p-2.5`
   - 사진 `size-16 rounded-lg` — 로딩 전/없음은 `bg-muted` + `ImageIcon` 18 (`FlowTimeline`과 같은 패턴)
-  - 이름 `text-[15px] font-medium` (+ 이전 여행 평점 4 이상이면 `Badge variant=warning` + `Star` 11 "좋았던 곳")
+  - 이름 `text-[15px] font-medium`
   - `text-xs muted`: `{카테고리} · ★ {평점}` / 주소 `truncate`
   - 우측 `Button variant=outline size=sm` "담기" → **날짜 선택 시트**
 - 결과 없음: `EmptyState` "검색 결과가 없어요." + `Button variant=outline`(Pencil) "직접 입력"

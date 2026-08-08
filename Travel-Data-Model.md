@@ -17,7 +17,7 @@ trip 1 ──< trip_activity ──? travel_place        (activity.place_id, NUL
  └──< push_notification >── push_subscription (발송 시점 조인, FK 아님)
 
 trip.destination_place_id ──? travel_place       (목적지 도시)
-travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(⭐ 좋았던 곳 판정)
+travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(같은 장소를 두 번 저장하지 않는다)
 ```
 
 | 테이블 | 역할 |
@@ -112,8 +112,9 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 - `uk_place_member_google (member_id, google_place_id)` — UNIQUE. 같은 장소를 두 번 저장하지 않는다(NULL은 중복 허용 = 직접 입력 다건 OK)
 - `idx_place_member_name (member_id, name)` — 최근/이름 조회
 
-> **여행에 종속시키지 않는다.** 이전 여행에서 평점 4 이상을 준 장소에 `⭐ 좋았던 곳` 배지를 다는 요구(§S-06)가 있으므로, 장소는 여행을 가로질러 재사용돼야 한다. 판정 쿼리:
-> `travel_place ← trip_activity ← trip_activity_log(rating >= 4)`
+> **여행에 종속시키지 않는다.** 같은 장소를 일정마다 새 행으로 만들면 영업시간·좌표 캐시가 장소 수만큼 중복되고, 한 행만 갱신돼 나머지가 옛 값으로 남는다. `uk_place_member_google`이 멤버당 한 행을 강제한다.
+>
+> (원래 근거는 `⭐ 좋았던 곳` 배지의 여행 간 장소 동일성 요구였는데, 그 기능은 미도입으로 정리됐다 — D-18. 재사용 자체의 이유는 위와 같이 그대로 남는다.)
 
 ### 2.4 trip_activity_log
 
@@ -206,7 +207,6 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | D-day | `start_date − today(trip.timezone)` | 동일 |
 | 일차 번호 | `activity_date − start_date + 1` | 동일 |
 | 이동시간 | Haversine → 모드 판정 → Routes 캐시 | BE, 보드 응답에 포함 |
-| `⭐ 좋았던 곳` | 이전 여행 `rating >= 4` 존재 여부 | BE, 장소 검색 응답에 포함 |
 | 오프라인 저장 용량 | Cache Storage / IndexedDB 실측(`navigator.storage.estimate()`) | FE (S-09) |
 
 > 런타임 캐시 이름(`travel-api`)은 `shared/lib/cacheNames.ts` 한 곳에 둔다. 서비스워커와 설정 화면이 각자 문자열을 들면 한쪽만 고쳤을 때 **화면은 "저장된 것 없음"이라 하고 캐시는 계속 쌓인다**.
