@@ -103,7 +103,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | rating | DECIMAL(2,1) | NULL | 구글 평점(§S-06 결과 카드) |
 | opening_hours | JSON | NULL | 캐시. 30일 만료 |
 | photo_object_key | VARCHAR(512) | NULL | **MinIO에 캐시한 대표 사진** key (`travel/places/{placeId}/{uuid}.jpg`). 대표 한 장만 받는다 |
-| photo_attribution | VARCHAR(500) | NULL | Google 사진 저작자. **사진을 보여주는 곳마다 함께 표시해야 한다** — 표기를 버리면 쓸 수 없는 사진이 된다 |
+| photo_attribution | VARCHAR(500) | NULL | Google 사진 저작자. **사진을 보여주는 곳마다 함께 표시해야 한다.** 지금은 `displayName` 하나만 담는데 원본은 `displayName`·`uri`·`photoUri`를 가진 **배열**이라 링크가 빠진다 → JSON으로 바꿔야 한다(#1102) |
 | details_refreshed_at | DATETIME(6) | NULL | 영업시간·사진 갱신 시각. **+30일이 지나면 재조회**(§4.7) |
 | manual_entry | BIT(1) | NOT NULL, DEFAULT b'0' | 직접 입력 여부(§2.3). **`manual`은 MySQL 8.4 예약어**라 쓸 수 없다 |
 | created_at / updated_at | DATETIME(6) | NOT NULL | |

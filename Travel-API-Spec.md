@@ -387,6 +387,18 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 - media 호출은 `skipHttpRedirect=true`로 URI만 받아 두 번째 호출에서 키 없이 내려받는다 — 리다이렉트를 따라가면 **API 키가 CDN 요청에 실려 나간다**
 - 리소스 이름에 슬래시가 있어 URI 템플릿 변수로 넘기면 `%2F`로 인코딩돼 404가 난다. 경로로 붙인다
 
+> ⚠️ **이 캐시는 구글 약관의 허용 범위 밖이다**(#1102). [ToS](https://cloud.google.com/maps-platform/terms) §3.2.3(b)는 Service Specific Terms가 명시적으로 허용한 것 외의 캐싱을 금지하고, [SST](https://cloud.google.com/maps-platform/terms/maps-service-terms) §14.3이 Places에 허용하는 것은 **위경도 30일**뿐이다(`place_id`는 무기한). [Place Photos 문서](https://developers.google.com/maps/documentation/places/web-service/place-photos)는 사진 이름에 대해 *"You cannot cache a photo name."*라고 못박는다.
+>
+> "성능 목적 30일 캐시"라는 포괄 조항은 [2018년판](https://developers.google.com/maps/terms-20180207) §10.5(d)에 있던 것이고 **현행 약관에는 없다** — API별 화이트리스트로 바뀌었다. 이 문서의 이전 판에 "허용 범위 안"이라고 적혀 있었는데 잘못된 서술이었다.
+>
+> 방식(무캐시 프록시 / 짧은 TTL / 감수)은 #1102에서 정한다. 확인 시점 2026-08-09.
+
+**표기 의무**(캐시 방식과 무관하게 지켜야 한다)
+
+- 사진 저작자: `authorAttributions[]`는 배열이고 각 항목이 `displayName`·`uri`·`photoUri`를 가진다. **링크까지 포함해 이미지와 나란히 표시**해야 한다 — 지금은 `displayName` 하나만 저장해 링크가 빠지고 다중 저작자가 유실된다(#1102)
+- 지도 없이 Places 데이터를 보여주는 화면(S-06)에는 **Google 로고**(공간이 좁으면 "Google Maps" 텍스트)가 있어야 한다
+- Places 콘텐츠(위경도·`place_id` 제외)는 **비구글 지도와 함께 쓸 수 없다.** 현재 OSM 지도에는 좌표만 찍어 문제없지만, 그 위에 이름·사진을 얹으면 위반이다
+
 ---
 
 ## 9. 에러
