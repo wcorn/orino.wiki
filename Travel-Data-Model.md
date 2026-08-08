@@ -2,7 +2,7 @@
 
 > [확정 명세 v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
 >
-> Liquibase: `047-create-travel-tables.yaml`(1·2·4단계) · `048-create-push-tables.yaml`(3단계).
+> Liquibase: `047-create-travel-tables.yaml`(1·2단계) · `048`·`049`(3단계 푸시) · `050-create-trip-activity-log.yaml`(4단계).
 > 컨벤션 — 불리언은 **`BIT(1)`**(Hibernate `validate` 호환), 절대시각은 엔티티 `Instant` / DB `DATETIME(6)`, 단일 사용자지만 최상위 엔티티에 **`member_id` 스코프**를 둔다(`Note`·`Moment` 관례).
 >
 > 컬럼명은 **MySQL 8.4 예약어를 피한다.** 예약어를 쓰면 Liquibase가 만드는 DDL과 Hibernate가 만드는 SQL이 문법 오류로 깨진다(`manual` → `manual_entry`로 교체한 이유).
@@ -121,11 +121,15 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 |---|---|---|---|
 | id | BIGINT | PK, AI | |
 | activity_id | BIGINT | FK→trip_activity(id), NOT NULL, **UNIQUE**, ON DELETE CASCADE | 일정당 최대 1개(§2.4) |
-| memo | VARCHAR(2000) | NULL | 최대 2000자 |
-| rating | TINYINT | NULL | 1~5 |
+| memo | VARCHAR(2000) | NULL | 최대 2000자. 공백만 남으면 NULL로 저장한다 |
+| rating | TINYINT | NULL | 1~5. 별 해제가 가능해야 해서 NULL을 허용한다 |
 | created_at / updated_at | DATETIME(6) | NOT NULL | |
 
 > 사진과 **분리된 테이블**이라는 점이 중요하다. 사진 업로드가 실패해도 평점·메모는 독립적으로 저장된다(§5.1 단계 4 위험 대응).
+
+> `rating`이 `TINYINT`라 엔티티 필드를 `Integer`로 두면 Hibernate가 `INTEGER`를 기대해 `ddl-auto: validate`가 컨텍스트를 통째로 못 띄운다. `@JdbcTypeCode(SqlTypes.TINYINT)`로 매핑을 맞춘다 — `Byte`로 바꾸면 호출부마다 캐스팅이 번진다. (`BIT(1)` 불리언과 같은 부류의 함정이다.)
+
+> 평점·메모가 **둘 다 비면 행을 지운다.** 빈 행을 남기면 `hasLog`가 계속 참이라 목록에 기록 표시가 남는데, 사용자가 보기엔 다 지운 상태다.
 
 ### 2.5 trip_activity_photo
 
@@ -204,7 +208,9 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | 파일 | 단계 | 내용 |
 |---|---|---|
 | `047-create-travel-tables.yaml` | 1 | `trip`, `trip_activity`, `travel_place` — 장소 컬럼까지 한 번에 만든다(2단계에서 채우기만) |
-| `048-create-push-tables.yaml` | 3 | `push_subscription`, `push_notification` |
-| `049-create-travel-log-tables.yaml` | 4 | `trip_activity_log`, `trip_activity_photo` |
+| `048-create-push-subscription.yaml` | 3 | `push_subscription` |
+| `049-create-push-notification.yaml` | 3 | `push_notification` |
+| `050-create-trip-activity-log.yaml` | 4 | `trip_activity_log` |
+| (예정) `trip_activity_photo` | 4 | 사진은 별도 이슈에서 얹는다 |
 
 > 1단계에서 `travel_place`를 미리 만드는 이유: `trip.destination_place_id`·`trip_activity.place_id` FK를 나중에 추가하면 ALTER가 필요하다. 테이블은 처음부터 두고 2단계에 **쓰기 시작**한다.
