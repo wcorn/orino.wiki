@@ -15,6 +15,7 @@
 
 | # | 날짜 | 분류 | 제목 | 한 줄 요약 |
 |---|------|------|------|-----------|
+| [ELOG-025](ELOG-025-study-day-test-helper-drift) | 2026-08 | 🔧 트러블슈팅 | 새벽 4시 이전에만 복습 테스트 16개가 깨진다 | 03:36 KST에 무관한 PR 빌드가 16개 실패(복습·플래시카드). stash 후 main에서 재현해 내 변경 아님을 확정. #1004가 학습일 경계를 04:00으로 옮기며 프로덕션·FE는 훑었으나 테스트 헬퍼 `testToday()`만 자정 기준으로 남음 → 그 4시간 창(=CI 18~22 UTC)에만 앱보다 하루 앞선 날짜를 줘 심어둔 복습이 '내일 몫'이 됨. `StudyDay.of()`로 교정 + 인라인 사본 통일. 프로덕션 코드는 무변경 |
 | [ELOG-024](ELOG-024-destination-search-returns-bakeries) | 2026-08 | 🔧 트러블슈팅 | 목적지 검색이 "파리"에 파리바게뜨를 준다 | Places `includedType`은 필터가 아니라 힌트 — 코드·테스트 다 통과하는데 화면엔 빵집. `strictTypeFiltering`은 답이 아님(켜면 도쿄도 `admin_1`·파리 `admin_3`까지 사라짐, 도시의 행정 단계가 나라마다 다름). 후보 20개로 늘려 응답 `types`로 직접 걸러내고 좁은 단계 우선. 파리 → `Europe/Paris`·EUR, 그 좌표가 장소 검색 편향까지 이어짐(오사카 여행 = 오사카 가게 20/20) |
 | [ELOG-023](ELOG-023-travel-external-api-call-cost) | 2026-08 | 💰 비용 최적화 | 최초 유료 외부 API — 화면 조작이 곧 과금이 되는 구조 차단 | Places/Routes는 호출당 과금인데 붙는 자리가 타이핑·날짜 탭처럼 반복 조작 지점. 제출 시에만 검색 + Redis 캐시(검색 1h·구간 30d)로 차단. 구간 키를 여행/일정 id가 아닌 좌표쌍+수단으로 잡아 순서 변경에도 재사용. 4일·하루 5곳 기준 탭 10회 왕복 시 160→16회, 256→34ms·482→24ms. 빈 결과·실패는 캐시 안 함 |
 | [ELOG-022](ELOG-022-node-fan-noise-power-tuning) | 2026-07 | 🔧 트러블슈팅 | 노드 팬 소음 — idle 부스트가 원인, 팬 하한은 EC가 결정 | idle(98%)인데 EPP=performance로 상시 풀부스트(4.4GHz)→발열→팬 3200rpm. Ansible `node_os`에 platform_profile=quiet + EPP=power(1차, PR #990)로 3200→2600rpm, scaling_max 2.2GHz 캡(2차, PR #991)으로 Tctl 61~70→50~52℃. 단 팬은 온도 아닌 EC 팬커브 하한(2600rpm)에 걸려 그 밑으론 sw 노브 없음(pwm/fan_curve 미노출) |
