@@ -6,7 +6,9 @@
 | 날짜 | 2026-06-15 |
 | 영역 | Infra |
 | 관련 이슈/PR | #447, #457, #467 |
-| 상태 | 완화 (모니터링) |
+| 상태 | 완화 → 후속 [ELOG-027](ELOG-027-s3-polling-loops-loki-retention)에서 마무리 |
+
+> **후속**: 여기 조치 후에도 청구가 2달째 변하지 않았다. caching bucket은 실제로 효과가 있었으나(store-gateway GET 108k→1.5k/day) 그 뒤에 가려 있던 thanos-compactor가 자리를 물려받았고, 별개로 Loki retention이 한 번도 동작하지 않고 있었다. 전말은 [ELOG-027](ELOG-027-s3-polling-loops-loki-retention).
 
 ## 1. 상황 (Before)
 
