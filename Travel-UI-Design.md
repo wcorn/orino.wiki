@@ -1,8 +1,15 @@
 # 화면 설계: 여행 (Travel)
 
-> [확정 명세 v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec) · [결정 기록](Travel-Open-Items)
+> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec) · [결정 기록](Travel-Open-Items)
 >
-> 이 페이지는 **디자인 핸드오프(2026-08-07, high-fidelity 프로토타입 `Orino Travel.dc.html`)의 명세를 흡수한 것**이다. 프로토타입 파일은 로컬 산출물이라 여기에 옮겨 보존한다. 수치는 전부 기존 Tailwind 유틸리티/토큰으로 표현 가능한 값이며, **새로 만들 CSS·색·간격은 없다.**
+> 이 페이지는 **디자인 핸드오프의 명세를 흡수한 것**이다. 프로토타입 파일은 로컬 산출물이라 여기에 옮겨 보존한다. 수치는 전부 기존 Tailwind 유틸리티/토큰으로 표현 가능한 값이며, **새로 만들 CSS·색·간격은 없다.**
+>
+> | 판 | 프로토타입 | 상태 |
+> |---|---|---|
+> | v2.0 | `Orino Travel.dc.html` (2026-08-07, 단일 도시) | 구현 완료 |
+> | **v2.1** | **`Orino Travel v2.dc.html` (2026-08-09, 다구간)** | **구현 기준** |
+>
+> v2.1 델타는 각 화면 절의 **`v2.1`** 표시와 [§9](#9-v21-변경-나머지-화면)에 있다.
 
 ## 0. 구현 원칙
 
@@ -89,56 +96,108 @@
 - 카드 행: `rounded-xl bg-card p-4 ring-1 ring-foreground/10`, 제목 `text-[15px] font-medium`, 메타 한 줄 `text-[13px] text-muted-foreground` = `"{목적지} · {기간} · 일정 {n}개"` (**한 문자열로 만들어 "6 / 개" 줄바꿈 방지**), 우측 `ChevronRight`
 - 빈 탭: `EmptyState` + "여행 만들기"
 
-### 2.4 S-03 여행 생성·수정 (`/travel/trips/new`, `/…/edit`)
+### 2.4 S-03 여행 생성·수정 (`/travel/trips/new`, `/…/edit`) — **v2.1 구간 입력으로 교체**
 
-`max-w-[520px]`, 헤더는 `Button ghost icon-sm`(ArrowLeft) + `text-heading font-semibold`. 입력 순서는 명세 고정: **목적지 → 제목 → 기간 → 자동 지정 확인**
+`max-w-[560px]`(v2.0은 520), 헤더는 `Button ghost icon-sm`(ArrowLeft) + `text-heading font-semibold`.
+입력 순서: **제목 → 기간 → 구간 → 타임존 안내 → 기본 알림 시점**
 
-1. **목적지 도시** `FormField` — `Search` 16 + `Input`을 `flex items-center gap-2`로 나란히(아이콘을 input 안에 겹치지 않게). 입력 시 추천 목록 `rounded-lg border bg-popover`, 항목 `px-3 py-2.5 text-sm hover:bg-accent` + `MapPin` 14
-2. **제목** `Input` — placeholder = 선택한 목적지 이름(미입력 시 목적지 이름으로 저장)
-3. **시작일 / 종료일** `Input type="date"` 2개 `flex gap-3` (각 `flex-1`)
-4. 목적지 선택 후 `Alert variant="info"` + `Info` 16 — 제목 "타임존과 통화가 자동 지정됐어요", 설명 "Asia/Tokyo · JPY — 여행 중에는 이 타임존의 벽시계 시각으로 일정이 표시됩니다."
+1. **제목** `Input` — **필수.** 자동 기본값을 넣지 않는다(v2.0의 "목적지명으로 채움"은 폐기)
+2. **시작일 / 종료일** `Input type="date"` 2개 `flex gap-3` (각 `flex-1`)
+3. **구간** — 아래 구간 행 목록 + `＋ 구간 추가`(`border-dashed`) + 합계 바
+4. **타임존 안내** `Alert variant="info"`
 5. **기본 알림 시점** `Select` (5/10/15/30분 전, 1시간 전 — 기본 15)
 6. 하단 우측: `Button ghost` 취소 + `Button` 만들기
 
-**기간 단축 확인** — 종료일을 앞으로 당기면 `ConfirmDialog`
-- title "기간을 줄이면 일정이 이동합니다" / description "잘리는 날짜의 일정 {n}개가 미배정 보관함으로 이동합니다." / confirmLabel "이동하고 저장" (**destructive 아님** — 일정은 사라지지 않는다)
+**구간 행** `grid grid-cols-[26px_1fr_auto_auto] items-center gap-2 rounded-lg border bg-card px-2.5 py-2`
 
-> **1단계 대체 UI**: 목적지 검색(Places)이 2단계이므로, 1단계에서는 1번을 `Input`(도시명 직접 입력) + 타임존·통화 `Select`로 둔다. 화면 순서와 4번 Alert는 그대로 유지하고, 2단계에서 입력 수단만 검색으로 교체한다.
+| 열 | 내용 |
+|---|---|
+| 번호 | `size-[22px] rounded-full bg-muted text-xs font-semibold tabular-nums` |
+| 도시 | 버튼 `text-[15px] font-medium` + `ChevronDown` 13 → **도시 선택 시트**. 아래 자동 계산된 날짜 범위 `text-xs text-muted-foreground tabular-nums` |
+| 일수 | 스테퍼 `Minus` / `3일` / `Plus` (ghost icon-sm) |
+| 순서·삭제 | `ChevronUp`/`ChevronDown` + `Trash2` (실기기는 드래그도 지원) |
+
+**합계 바** — `합계 10일 / 기간 10일` + 판정
+
+| 상태 | 표시 |
+|---|---|
+| 일치 | `bg-muted` + `Check` + "딱 맞아요" |
+| 초과 | `bg-warning/16` + `Info` + "N일 초과 · 뒤 구간이 잘려요" |
+| 부족 | `bg-warning/16` + `Info` + "N일 남음 · 마지막 구간 도시를 이어써요" |
+
+**저장을 막지 않는다.** 남는 날짜는 마지막 구간 도시를 상속한다.
+
+**타임존 안내 Alert** — 타임존이 2개 이상이면 제목 "타임존이 N개예요", 아니면 "타임존과 통화는 날짜마다 정해져요".
+설명: `Asia/Tokyo / JPY — 각 날짜의 기준 도시에서 자동으로 파생되고, 일정 시각은 그 도시의 벽시계 시각으로 표시됩니다.`
+
+> **Alert의 아이콘은 직계 `<svg>`여야 한다.** DS가 `&>svg`로 배치하므로 래퍼로 감싸면 아이콘이 텍스트와 겹친다.
+
+**기간 단축 확인** — 종료일을 앞으로 당기면 `ConfirmDialog`
+- title "기간을 줄이면 일정이 이동합니다"
+- description **(v2.1)** "잘리는 날짜의 일정 {n}개가 미배정 보관함으로 이동하고, 걸쳐 있던 숙소는 기간이 줄어듭니다."
+- confirmLabel "이동하고 저장" (**destructive 아님** — 일정은 사라지지 않는다)
 
 ### 2.5 S-04 일정 보드 (`/travel/trips/:id/board`) — 주 화면
 
 `max-w-[720px] flex flex-col gap-3`
 
 **헤더**
-- 좌: `ArrowLeft` ghost icon-sm + (제목 `text-heading font-semibold truncate`, 아래 `text-caption text-muted-foreground` `현지 09:42 · Asia/Tokyo`)
-  - 기기 타임존과 여행 타임존의 **오프셋이 0이면 둘째 줄을 숨긴다**
-  - 완료 여행(기록 모드)이면 `기록 모드 · Asia/Tokyo`
-- 우: ghost icon-sm 3개 — `Map` 16(지도 토글, 오프라인 시 disabled) · `Wrench` 16(도구) · `MoreVertical` 16(`Menu` 트리거 — 여행 수정 / 알림 설정 / 여행 삭제(destructive))
+- 좌: `ArrowLeft` ghost icon-sm + (제목 `text-heading font-semibold truncate`, 아래 `text-caption text-muted-foreground`)
+  - **v2.1** 부제에 그날 도시가 들어간다 — 진행 중 오늘 `현지 09:42 · 교토 · Asia/Tokyo · JPY` / 그 외 `교토 · Asia/Tokyo · JPY` / 보관함 `미배정 보관함` / 완료 여행 `기록 모드 · Asia/Tokyo`
+  - 기기 타임존과 **오프셋이 0이면 시각 부분만 숨긴다**(도시·타임존은 남긴다)
+- 우: ghost icon-sm 3개 — `Map` 16(지도, 오프라인 시 disabled) · `Wrench` 16(도구) · `MoreVertical` 16(`Menu` — **기준 도시 변경**(v2.1) / 구간 수정 / 알림 설정 / 여행 삭제(destructive))
 
 **오프라인 배너** (헤더 바로 아래): `flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[13px] text-muted-foreground` + `WifiOff` 14 + "오프라인 · 일정 조회만 가능합니다"
 
 **날짜 탭** — `flex gap-1.5 overflow-x-auto`
-- 칩: `min-w-[78px] rounded-lg px-2.5 py-2 flex flex-col gap-0.5 items-start`
+- 칩: `rounded-lg px-2.5 py-[7px] flex flex-col gap-0.5 items-start`
   - 활성 `bg-accent text-accent-foreground border border-primary` / 비활성 `bg-card border border-border`
-  - 1행 `text-[13px] font-semibold` (보관함 칩은 앞에 `Archive` 13)
+  - 1행 **(v2.1)** `N 도시명` `text-[13px] font-semibold truncate max-w-[110px]`, 칩 `min-w-[92px]`
+    - **전 기간 도시가 하나면 도시명을 숨기고 `N일차`**(`min-w-[78px]`) — 완료된 단일 도시 여행이 이 경로다
+    - 보관함 칩은 앞에 `Archive` 13
   - 2행 `text-[11px] text-muted-foreground` = `10.24 금` (보관함은 `3개`)
   - 3행 `text-[11px] tabular-nums` 날씨 아이콘 12 + `15/8°`
     - **강수확률 60% 이상이면 아이콘을 `Umbrella`로 바꾸고 `text-warning`**
     - 예보 없으면 3행 비움
+- **(v2.1) 도시가 바뀌는 탭 왼쪽에 세로 구분선** `w-px bg-border my-1`
+- **(v2.1) 칩을 450ms 길게 누르면 기준 도시 변경 시트**가 열린다
+  - 일정 행의 드래그 진입은 400ms다. **탭과 행은 서로 다른 제스처 대상**이라 충돌하지 않는다
+  - 도시를 바꿔도 **이미 담긴 일정의 장소는 그대로 남고 경고를 띄우지 않는다**
 - 진행 중 여행은 오늘 탭이 기본 선택. **마지막 탭은 항상 보관함**
+
+**(v2.1) 도시 메모** — 있을 때만, 탭 아래 `flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[13px]` + `StickyNote` 14
+
+**(v2.1) 숙소 배지** — 리스트 위
+
+| 상황 | 표시 |
+|---|---|
+| 오늘 체크아웃하는 숙소가 있다 | `Hotel` + `도톤보리 호텔 · 오늘 체크아웃 11:00` |
+| 없고 오늘 밤 숙소가 있다 | `Hotel` + `교토 게스트하우스` (체크인일이면 `· 오늘 체크인 15:00`) |
+| 둘 다 없다 | `＋ 숙소 추가` (`border-dashed`) |
+
+탭하면 **숙소 상세 시트**(§9.6). 체크아웃 숙소를 우선 보여주는 이유는 아침에 먼저 필요한 정보이기 때문이다.
 
 **일정 행** — `grid grid-cols-[52px_1fr_auto] items-start gap-2 rounded-lg px-2 py-2.5 hover:bg-muted`
 - 시각 `text-sm tabular-nums pt-px`, 없으면 `──` + `text-muted-foreground`
 - 본문: 제목 `text-[15px] leading-[1.4]`, 장소 있으면 아래 `text-xs text-muted-foreground` + `MapPin` 11
+  - **(v2.1) 장소명이 제목과 같으면 장소 줄을 숨긴다** (같은 문자열을 두 번 읽히지 않는다)
+  - **(v2.1) 그날 기준 도시와 다른 도시의 장소면 뒤에 `· 오사카`를 `text-warning`으로** 붙인다. 막지는 않는다 — 사용자의 선택이다
 - 우측: 알림 설정 시 `Bell` 14 `text-primary`, 기록 있으면 `Star` 14 muted, 그리고 액션 `Button ghost icon-sm` — `Archive` 15(보관함으로) / `Trash2` 15(삭제)
   - 모바일 스와이프(좌=삭제, 우=보관함)와 **같은 동작**을 데스크톱에 노출한 것. 터치에서는 스와이프도 함께 지원
   - 오프라인이면 액션 숨김
 
 **이동 시간 행** — 장소가 있는 **연속된 두 일정 사이에만**. `ml-[52px] flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted`
-- `Footprints`/`Car` 13 + `12분` + `ChevronRight` 12
-- 직선거리 1.5km 이하 도보, 초과 자동차 / 계산 실패 시 `약 N.Nkm`
+- **같은 도시**: `Footprints`/`Car` 13 + `12분` + `ChevronRight` 12 → 탭 시 이동수단 시트
+  - 직선거리 1.5km 이하 도보, 초과 자동차 / 계산 실패 시 `약 N.Nkm`
+- **(v2.1) 도시 경계를 넘음**: `TrainFront` 13 + **`도시 이동`** (`text-foreground/75 font-medium`) → 탭 시 **이동수단 시트 없이 곧바로 구글 지도 딥링크**(대중교통)
+  - 소요시간을 **계산하지도, 표시하지도 않는다.** 오사카→도쿄에 "자동차 6시간"이 뜨면 화면이 신뢰를 잃는다
 - 오프라인이면 캐시값 `opacity-60`, 클릭 비활성
 - 사이에 장소 없는 일정이 끼면 건너뛰고 계산
+
+**(v2.1) 숙소 이동** — 리스트 맨 아래, `border-t pt-2.5`
+- 같은 도시: `🚶 숙소까지 8분` (계산함)
+- 다른 도시: `🚄 숙소로 이동` (**계산하지 않는다**)
+- 그 아래 **오늘 밤 숙소 배지 — 상단 배지와 다를 때만**(= 이동일). 같으면 중복이라 그리지 않는다
 
 **추가 버튼** — 리스트 아래 `flex justify-center py-2 pb-6`, `Button variant=outline size=icon-lg` + `Plus` 18. 오프라인·드래그 모드에서는 숨김
 
@@ -147,14 +206,31 @@
 - 드래그 중인 행: `bg-card ring-2 ring-primary shadow-lg scale-[1.01]`
 - 하단 안내 바: `rounded-lg border border-dashed border-primary px-3 py-2 text-[13px] text-primary` "드래그 모드 · 순서를 바꾸면 이동시간과 알림을 다시 계산해요" + `Button ghost sm` 완료
 - 순서 변경·날짜 이동 후 스낵바 "순서 변경 · 이동시간과 알림을 다시 계산했어요"
-- ⚠️ **실기기 터치 검증이 1단계 최대 리스크다.** dnd 라이브러리를 새로 넣기 전에 pointer 이벤트로 먼저 검증한다
+- ✅ **구현 완료 (#1048).** dnd-kit(이미 리포 의존성)으로 만들었고, 모드 진입은 자체 `useLongPress`(400ms), 정렬은 `useSortable({ disabled: !dragMode })`로 **모드 안에서만** 켠다. 충돌 판정은 `pointerWithin` 우선 → `closestCenter`. v2.1에서 이 구조를 바꾸지 않는다
+
+**(v2.1) 보관함 탭 — 도시별 그룹**
+- 그룹 헤더 `flex items-center gap-1.5 text-caption font-semibold text-muted-foreground` + `MapPin` 12 + 도시명
+- 그룹 순서는 **구간 순서**. 여행 도시에 없으면 `기타`, 장소가 없으면 `도시 없음`을 맨 뒤에
+- 행 우측 `CalendarPlus`(날짜에 담기) · `Trash2`
+- 날짜에 담기 시트는 **그 장소의 도시가 기준 도시인 날짜를 위로** 정렬한다
 
 **빈 상태** — `EmptyState className="min-h-[30svh]"` + `Button variant=outline`(Search) "장소 검색"
 - 일정 없는 날짜: "일정이 없어요" / 빈 보관함: "가고 싶은 곳을 미리 담아두세요"
 
 ### 2.6 S-05 지도 뷰 (`/travel/trips/:id/map`)
 
-**구현은 `features/lifelog/flow/FlowMap.tsx`와 같은 방식**(react-leaflet + OSM 타일). 프로토타입의 정적 타일 모자이크는 그림일 뿐이다.
+> **구현은 Google Maps JS다** — [D-17](Travel-Open-Items). Places 데이터를 비구글 지도에 표시하는 것은 약관 위반(§No Use With Non-Google Maps)이라 leaflet·OSM·CARTO 타일을 쓰지 않는다. 아래 leaflet/OSM 서술은 v2.0 초안의 잔재이며 **실제 구현(`features/travel/map/googleMaps.ts`)이 정본**이다. 일상기록 `FlowMap`은 leaflet 그대로 둔다(구글 데이터를 쓰지 않으므로).
+
+**(v2.1) `이 날짜` / `전체` 토글** — 헤더 우측 `flex gap-0.5 rounded-lg bg-muted p-[3px]` 세그먼트. **기본값 `이 날짜`**, 상태는 URL `?mode=day|all`이 소유한다.
+
+| 모드 | 내용 | 카드 |
+|---|---|---|
+| `이 날짜` | 선택 날짜의 **장소 있는 일정만**, 순번 마커 + 직선 연결 | 시각 · 도시 / 제목 / 주소 + `일정 열기` |
+| `전체` | **구간 순서로 도시를 연결.** 마커는 **도시당 1개**(같은 도시가 여러 구간이면 **첫 방문 구간 번호**) | `3일 · 구간 1` / 도시명 / `10.24 – 10.26 · Asia/Tokyo` + `첫날 열기` |
+
+`전체` 모드는 지도 아래 **구간 리스트**(`① 오사카 3일 · 10.24–10.26`)를 함께 그린다. 행을 탭하면 그 구간 **첫날 보드**로 간다.
+
+> **겹치는 마커**(오사카·교토처럼 가까운 도시)는 전국 줌에서 뭉친다. **좌표를 조작해 벌리지 않는다** — 클러스터링이나 줌으로 푼다. 프로토타입이 살짝 벌려 놓은 것은 그림이라서 가능한 것이다.
 
 - 헤더: ArrowLeft + (`{n}일차 동선` / `장소가 있는 일정 3개 · 직선 연결`) + 우측 `List` 16(리스트 전환)
 - 지도 컨테이너: `w-full aspect-[8/5] rounded-lg border overflow-hidden`
@@ -170,10 +246,14 @@
 
 ### 2.7 S-06 장소 검색 (`/travel/trips/:id/places`)
 
-- 헤더: ArrowLeft + `Search` 16 + `Input` placeholder "도쿄 주변 장소 검색"
+- 헤더: ArrowLeft + `Search` 16 + `Input` placeholder **(v2.1)** `{기준도시} 주변 장소 검색`
+- **(v2.1) 기준 도시 칩** — `검색 기준` 라벨 + `rounded-full border border-primary bg-accent px-2.5 py-1 text-[13px] font-medium` + `MapPin` 13 + 도시명 + `ChevronDown` 13
+  - 검색 편향 좌표는 **직전에 보던 날짜의 기준 도시**. 칩을 탭하면 여행 안 다른 도시로 바꾼다
+  - 상태는 URL `?city=`가 소유한다 (새로고침·뒤로가기에서 살아남아야 한다)
+- **(v2.1) 담기 시트** — 날짜 항목에 도시명을 붙이고(`3일차 · 교토` / `10.26 일`), **그 장소의 도시가 기준 도시인 날짜를 위로** 정렬한다
 - 최근 검색어 5개(쿼리 비었을 때만): 칩 `rounded-full border bg-card px-2.5 py-1 text-[13px]` + `Clock` 12
 - 결과 카드(20개): `flex items-center gap-3 rounded-xl border bg-card p-2.5`
-  - 사진 `size-16 rounded-lg` — 로딩 전/없음은 `bg-muted` + `ImageIcon` 18 (`FlowTimeline`과 같은 패턴)
+  - ~~사진 `size-16`~~ — **장소 사진은 미도입**(D-16, #1117). 자리를 비우고 이름부터 시작한다
   - 이름 `text-[15px] font-medium`
   - `text-xs muted`: `{카테고리} · ★ {평점}` / 주소 `truncate`
   - 우측 `Button variant=outline size=sm` "담기" → **날짜 선택 시트**
@@ -282,13 +362,111 @@
 
 | 컴포넌트 | 위치 | 비고 |
 |---|---|---|
-| `bottom-sheet.tsx` | `components/ui/` | base-ui `Dialog` + 하단 정렬. `AddSheet`/`TransportSheet`/`DatePickSheet` 공유 |
-| Toaster 실행취소 확장 | `components/Toaster.tsx`, `shared/lib/toast.ts` | 액션 버튼 + 5초 타이머 지원 |
+| `bottom-sheet.tsx` | `components/ui/` | base-ui `Dialog` + 하단 정렬. ✅ 구현 완료(#1034) — **v2.1의 `BaseCitySheet`·`StaySheet`·도시 선택 시트도 이것을 공유한다. 새로 만들지 않는다** |
+| Toaster 실행취소 확장 | `components/Toaster.tsx`, `shared/lib/toast.ts` | 액션 버튼 + 5초 타이머 지원. ✅ 구현 완료 |
+| **(v2.1)** `LegEditor` / `LegRow` / `LegSumBar` | `features/travel/trip/` | S-03 구간 입력 |
+| **(v2.1)** `BaseCitySheet` | `features/travel/board/` | 날짜 탭 롱프레스 → 기준 도시 변경 |
+| **(v2.1)** `StayBadge` / `StaySheet` / `StayForm` | `features/travel/stay/` | 숙소 배지·상세 시트·입력 |
+| **(v2.1)** `CityMoveRow` / `StayMoveRow` | `features/travel/board/` | 도시 이동 · 숙소 이동 행 |
+| **(v2.1)** `SearchCityChip` | `features/travel/places/` | S-06 기준 도시 칩 |
+| **(v2.1 재명명)** `LegRow` → `TravelTimeRow` | `features/travel/board/` | 기존 이동시간 행. **`LegRow` 이름은 구간 편집기가 가져간다** |
+
+> **이름 충돌 주의.** v2.1에서 `Leg`는 "연속 같은 도시 날짜 묶음"이다. 기존 이동시간 컴포넌트가 `LegRow`를 쓰고 있으므로 **먼저 `TravelTimeRow`로 재명명한 뒤** 구간 편집기를 만든다. 순서를 바꾸면 같은 이름의 두 컴포넌트가 공존하는 순간이 생긴다.
 
 ## 7. 아이콘
 
 `lucide-react`에서 — `Home BookOpen FileText Camera CheckSquare CalendarDays Settings Menu Sun Moon LogOut Plus Layers MapPin MoreHorizontal MoreVertical ArrowLeft ArrowRightLeft ChevronRight ChevronLeft ChevronUp ChevronDown Bell Footprints Car X Search Star Clock Wrench Umbrella Cloud CloudRain WifiOff Map List Archive Navigation Trash2 Pencil GripVertical ImageIcon Languages Plane LayoutGrid Info Phone`
 
+**v2.1 추가** — `Hotel` `TrainFront` `StickyNote` `CalendarPlus` `Minus` `Check` `Link`
+
 ## 8. 데모 데이터 주의
 
 프로토타입의 숫자·문장은 명세 예시를 채운 **데모**다. 실데이터로 대체할 것 — 환율 9.42 KRW/JPY, D-78, 도쿄 3박 4일 13개 일정, 오사카 완료 여행, 날씨 15/8°·강수 70%, 오프라인 저장 24.6MB, 앱 버전 0.1.0.
+
+---
+
+## 9. v2.1 변경 — 나머지 화면
+
+앞 절에 표시하지 않은 델타를 모아 둔다. 여기 없는 것은 v2.0 그대로다.
+
+### 9.1 `/select` 페이지 선택
+
+여행 카드 메타를 다구간 표기로: `MapPin` + `일본 9박 10일 · 오늘 오사카 → 교토`.
+배지는 `진행 중`(success) 또는 `D-54`(secondary). **실데이터가 없으면 줄을 숨긴다 — 더미를 넣지 않는다.**
+
+### 9.2 S-01 홈
+
+- 진행 중 카드 요약에 도시 수: `10월 24일 – 11월 2일 · 6개 도시 · 일정 27개`
+- 우측 `4일차` + 그 아래 `Asia/Tokyo · JPY` — **그날 기준 도시에서** 파생
+- Content 3줄
+  1. **`오늘 · 교토`** — 도시가 바뀌는 날이면 `오늘 · 오사카 → 교토`.
+     `rounded-lg bg-accent text-accent-foreground px-3 py-2 text-sm font-medium` + `MapPin` 15
+  2. 다음 일정 (시각 + 제목 + `Bell`)
+  3. `Hotel` 14 + `오늘 밤 교토 게스트하우스`
+- 예정 여행 행에 **첫 구간 도시** + D-day
+
+### 9.3 S-02 여행 목록
+
+카드에 **구간 순서대로 도시 나열** — `오사카 → 교토 → … → 도쿄 (6개 도시)`
+
+- 4개 초과면 `첫 · 둘째 · … · 마지막`
+- **연속 중복 도시는 접는다** (도쿄 → 닛코 → 도쿄면 마지막은 도쿄)
+- 아래 `10월 24일 – 11월 2일 · 일정 27개` (보관함 제외)
+- 진행 중 여행은 **오늘의 기준 도시를 강조**
+
+### 9.4 S-07 일정 상세
+
+- 헤더 부제 `4일차 · 교토 · 10.27` (보관함이면 `보관함 · 날짜 미정`)
+- 날짜 `Select` 옵션도 `4일차 · 교토 (10.27)` 형식
+- **도시 경계 안내** — 직전 장소와 도시가 다르면 장소 블록 안에
+  `rounded-lg bg-muted px-2.5 py-[7px] text-xs` + `TrainFront` 13:
+  `오사카 → 교토 · 도시 경계를 넘어 이동시간을 계산하지 않아요`
+- 알림 보조에 타임존 표기 — `시작 15분 전 · Asia/Tokyo`
+- **출발 알림은 도시 간 이동이면 disabled** + `도시 간 이동은 출발 알림을 계산할 수 없어요`
+- 기록 영역은 v2.0 그대로 (평점·메모·사진, 여행 시작일 이후에만)
+
+### 9.5 S-08 도구 · S-09 설정
+
+**환율**
+- 헤더 우측 **기준 도시 칩** `교토 · JPY` — `rounded-full bg-muted px-2.5 py-[3px] text-xs` + `MapPin` 11
+- 통화 `Select`는 **여행에 등장하는 통화를 먼저**, 그다음 나머지
+- 기본 통화 = 오늘 날짜 기준 도시의 국가 통화
+- 프리셋 칩은 통화별 (`¥1,000 ¥5,000 ¥10,000`)
+
+**날씨**
+- 행 구성: `10.27`(38px) + **도시명**(66px, truncate) + 아이콘 + `20° / 13°` + 강수확률
+- 60% 이상이면 `Umbrella` + `text-warning`
+- 하단 출처에 한 줄 추가: `도시별로 따로 조회해요 · Open-Meteo · CC BY 4.0`
+
+**번역** — 목적 언어는 **기준 도시 국가**를 따라간다. `translate.google.com/?sl=ko&tl={ja|zh-TW|…}`
+
+**S-09 설정** — 아침 요약 보조를
+`그날 기준 도시의 현지 08:00 · 도시가 바뀌는 날은 전날 도시 08:00`로 바꾸고,
+켜져 있으면 미리보기 블록:
+```
+교토 · 오늘 일정 4개 · 첫 일정 09:00
+오사카 → 교토 · 오늘 일정 3개
+```
+
+### 9.6 숙소 상세 시트 (신규)
+
+`bottom-sheet` 공유. 보드의 숙소 배지 탭으로 연다.
+
+- 상단: 이름 + `Hotel` 17 / 주소 / 우측 도시 `Badge secondary`
+- 체크인·체크아웃 박스 2개 — `flex-1 rounded-lg border px-3 py-2.5`, 내용 `10.27 16:00`
+- `1박 · 4일차 밤을 여기서 보내요` (`text-xs muted`)
+- 메모 `rounded-lg bg-muted` + `StickyNote` · 예약 URL 링크 + `Link` 13
+- 버튼: `구글 지도에서 길찾기` · **`일정으로 추가`**(체크인/아웃을 일정으로 — **자동 생성하지 않는다**)
+- 하단: 닫기 / 수정 / 삭제
+  - 삭제는 `ConfirmDialog` **destructive** — "이 숙소가 붙어 있던 날짜에서 모두 사라집니다."
+
+### 9.7 URL이 소유하는 상태
+
+새로고침·뒤로가기에서 살아남아야 한다. **컴포넌트 state로 두지 않는다.**
+
+| 값 | 파라미터 |
+|---|---|
+| 선택 날짜 | `?day=0..N` 또는 `archive` |
+| 지도 모드 | `?mode=day\|all` |
+| **검색 기준 도시 (v2.1)** | `?city=` |
+| 도구 탭 | `?tab=fx\|weather` |

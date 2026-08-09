@@ -1,9 +1,22 @@
 # API 설계: 여행 (Travel)
 
-> [확정 명세 v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [데이터 모델](Travel-Data-Model)
+> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [데이터 모델](Travel-Data-Model)
 >
 > Base: `/api/travel`. 인증: JWT(전 엔드포인트). 응답은 orino 공통 envelope `{ code, data }`(`CustomResponseCode`), 에러는 `{ code: "GLB-ERR-XXX", message }`.
-> 날짜는 `YYYY-MM-DD`, 시각은 `HH:mm` — **둘 다 여행 타임존 벽시계 값이며 UTC 오프셋을 붙이지 않는다**(§4.1). 절대시각(`scheduledAt` 등)만 ISO-8601 UTC.
+> 날짜는 `YYYY-MM-DD`, 시각은 `HH:mm` — **둘 다 벽시계 값이며 UTC 오프셋을 붙이지 않는다**(§4.1). 절대시각(`scheduledAt` 등)만 ISO-8601 UTC.
+> **v2.1**: 벽시계의 기준이 여행 타임존 → **그 날짜의 기준 도시 타임존**이다. 값의 형식은 바뀌지 않는다.
+
+> ### v2.1 변경 요약
+>
+> | 변경 | 내용 |
+> |---|---|
+> | 여행 생성·수정 | `destinationName`·`timezone`·`currency`·`lat`·`lng` 제거 → **`legs[]`(도시 + 일수)** 입력 |
+> | 신규 | `GET/PUT /trips/{id}/days` · `PUT /days/{dayId}` · `GET /trips/{id}/city-legs` |
+> | 신규 | 숙소 CRUD `/trips/{id}/stays` · `/stays/{stayId}` |
+> | 보드 응답 | `trip.timezone` 제거, `days[]`에 `baseCity`·`stay`·`cityMemo` 추가, `legs[]` → **`travelTimes[]`** |
+> | **재명명** | `GET /trips/{id}/legs` → **`GET /trips/{id}/travel-time`** (구간 Leg와 이름이 충돌한다 — v2.1 §2.4) |
+> | 날씨 | 여행 좌표 1곳 → **도시 단위** 조회·캐시 |
+> | 환율 | 기준 통화를 오늘 날짜의 기준 도시에서 파생 |
 
 ## 1. 엔드포인트 요약
 
@@ -16,6 +29,13 @@
 | 여행 | PUT | `/api/travel/trips/{tripId}` | 1 |
 | 여행 | DELETE | `/api/travel/trips/{tripId}` | 1 |
 | 여행 | GET | `/api/travel/trips/{tripId}/shrink-preview?endDate=` | 1 |
+| **날짜** | GET | `/api/travel/trips/{tripId}/days` | **v2.1-1** |
+| **날짜** | PUT | `/api/travel/days/{dayId}` | **v2.1-1** |
+| **날짜** | GET | `/api/travel/trips/{tripId}/city-legs` | **v2.1-1** |
+| **숙소** | GET | `/api/travel/trips/{tripId}/stays` | **v2.1-3** |
+| **숙소** | POST | `/api/travel/trips/{tripId}/stays` | **v2.1-3** |
+| **숙소** | PUT | `/api/travel/stays/{stayId}` | **v2.1-3** |
+| **숙소** | DELETE | `/api/travel/stays/{stayId}` | **v2.1-3** |
 | 보드 | GET | `/api/travel/trips/{tripId}/board` | 1 |
 | 일정 | POST | `/api/travel/trips/{tripId}/activities` | 1 |
 | 일정 | GET | `/api/travel/activities/{activityId}` | 1 |
@@ -73,23 +93,37 @@
 }
 ```
 
-### POST `/api/travel/trips`
+### POST `/api/travel/trips` — **v2.1 구간 입력으로 교체**
 
 ```jsonc
-// Request
+// Request (v2.1)
 {
-  "title": "도쿄 3박 4일",          // 빈 문자열/생략 시 destinationName 으로 채운다(§S-03)
-  "destinationName": "도쿄",
-  "destinationPlaceId": 12,        // 2단계~. 1단계는 생략
+  "title": "일본 9박 10일",        // 필수. 자동 기본값을 넣지 않는다
   "startDate": "2026-10-24",
-  "endDate": "2026-10-27",
-  "timezone": "Asia/Tokyo",
-  "currency": "JPY",
-  "lat": 35.6762, "lng": 139.6503, // 날씨 기준점. 목적지 선택 시 자동
+  "endDate": "2026-11-02",
+  "legs": [                        // 구간 = 도시 + 일수. 순서가 곧 방문 순서
+    { "cityPlaceId": 21, "days": 3 },
+    { "cityPlaceId": 22, "days": 1 },
+    { "cityPlaceId": 23, "days": 1 }
+  ],
   "defaultNotifyMinutes": 15
 }
 ```
-검증 — `endDate >= startDate`, `timezone`은 유효한 IANA ID, `currency`는 ISO 4217 3자리, `title` ≤ 50자.
+
+검증 — `endDate >= startDate`, `title` 1~50자, `legs`는 1개 이상, 각 `days >= 1`, `cityPlaceId`는 **`place_kind = CITY`인 장소**.
+
+- **`sum(days)`와 기간이 달라도 저장한다**(v2.1 §3.1). 부족하면 마지막 구간 도시를 남은 날짜에 이어 쓰고, 초과하면 뒤 구간이 잘린다. 400으로 막지 않는다.
+- 서버는 `legs`를 날짜로 전개해 **기간 전체의 `trip_day`를 한 트랜잭션에서 생성**한다.
+- 타임존·통화·좌표는 받지 않는다. 도시 장소에서 파생한다.
+
+<details><summary>v2.0 요청 (참고)</summary>
+
+```jsonc
+{ "title": "…", "destinationName": "도쿄", "destinationPlaceId": 12,
+  "startDate": "…", "endDate": "…", "timezone": "Asia/Tokyo", "currency": "JPY",
+  "lat": 35.6762, "lng": 139.6503, "defaultNotifyMinutes": 15 }
+```
+</details>
 
 ### PUT `/api/travel/trips/{tripId}`
 전체 수정. **기간 단축 시 잘리는 일정은 보관함으로 이동한다**(§1.9) — 클라이언트가 미리 개수를 알아야 하므로 확인 모달용 엔드포인트를 따로 둔다.
@@ -101,11 +135,17 @@
 - 기간이 줄어드는데 `confirmArchive`가 `false`/생략이면 **409**로 거부하고 이동 예정 건수를 돌려준다. 실수로 일정을 잃지 않게 하는 안전장치다.
 - 타임존이 바뀌면 일정 시각은 그대로 두고 **PENDING 알림을 전량 재계산**한다(§4.1).
 
+**v2.1 추가 규칙**
+- `legs`를 보내면 **날짜 전체를 다시 전개**한다. 기존 `trip_day`의 `city_memo`는 **날짜 기준으로 보존**한다(도시가 바뀌어도 그 날짜에 적어 둔 메모는 살린다).
+- 기간을 늘리면 새 날짜가 **마지막 날의 기준 도시를 상속**한다.
+- 기간을 줄이면 잘린 날짜의 일정이 보관함으로 가고, **걸쳐 있던 숙소의 체크아웃일을 새 종료일로 당긴다.** `in >= out`이 되는 숙소는 삭제한다.
+
 ### GET `/api/travel/trips/{tripId}/shrink-preview?startDate=&endDate=`
 ```jsonc
-// Response.data
-{ "movedActivityCount": 4 }   // ConfirmDialog 의 "일정 {n}개가 미배정 보관함으로 이동합니다."
+// Response.data (v2.1 — 숙소 영향 추가)
+{ "movedActivityCount": 4, "shrunkStayCount": 1, "removedStayCount": 0 }
 ```
+ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으로 이동하고, 걸쳐 있던 숙소는 기간이 줄어듭니다."
 
 ### DELETE `/api/travel/trips/{tripId}`
 일정·기록·사진·예약 알림이 함께 정리된다(FK CASCADE + MinIO 정리).
@@ -118,34 +158,67 @@
 **주 화면의 단일 조회.** 날짜 탭·일정·이동시간·날씨 요약을 한 번에 내려준다. 화면이 N+1 호출을 하지 않게 하고, 오프라인 캐시가 응답 하나로 성립하게 하려는 설계다(§4.6).
 
 ```jsonc
-// Response.data
+// Response.data — v2.1
 {
   "trip": {
-    "id": 3, "title": "도쿄 3박 4일", "timezone": "Asia/Tokyo", "currency": "JPY",
-    "startDate": "2026-10-24", "endDate": "2026-10-27",
-    "status": "UPCOMING", "recordMode": false        // status=COMPLETED 이면 true
+    "id": 3, "title": "일본 9박 10일",
+    "startDate": "2026-10-24", "endDate": "2026-11-02",
+    "status": "ONGOING", "recordMode": false,        // status=COMPLETED 이면 true
+    "cityCount": 6, "countryCount": 1,               // 카드 메타 (v2.1)
+    "singleCity": false                              // true 면 날짜 탭을 "N일차"로 그린다 (v2.1)
   },
-  "days": [                                          // 기간에서 생성. 마지막에 보관함이 붙는다(FE 처리)
-    { "dayIndex": 1, "date": "2026-10-24", "weekday": "금", "activityCount": 4,
+  "days": [                                          // 기간 전체. 마지막에 보관함이 붙는다(FE 처리)
+    { "dayId": 501, "dayIndex": 4, "date": "2026-10-27", "weekday": "화", "activityCount": 4,
+      "baseCity": {                                  // (v2.1) 그날의 기준 도시 — 모든 파생의 출처
+        "placeId": 22, "name": "교토", "timezone": "Asia/Tokyo", "currency": "JPY",
+        "countryCode": "JP", "lat": 35.0116, "lng": 135.7681
+      },
+      "cityChanged": true,                           // (v2.1) 직전 날짜와 도시가 다름 → 탭 왼쪽 구분선
+      "legIndex": 2,                                 // (v2.1) 이 날짜가 속한 구간 번호
+      "cityMemo": "체크아웃 후 교토역 코인로커에 짐 보관",
+      "stayTonight": { "stayId": 77, "name": "교토 게스트하우스", "sameCity": true,
+                       "checkInTime": "15:00", "isCheckInDay": true },
+      "stayCheckout": { "stayId": 76, "name": "도톤보리 호텔", "checkOutTime": "11:00" },
       "weather": { "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 } },
-    { "dayIndex": 2, "date": "2026-10-25", "weekday": "토", "activityCount": 3,
+    { "dayId": 502, "dayIndex": 5, "date": "2026-10-28", "weekday": "수", "activityCount": 3,
+      "baseCity": { "placeId": 23, "name": "나고야", "timezone": "Asia/Tokyo", "currency": "JPY",
+                    "countryCode": "JP", "lat": 35.1815, "lng": 136.9066 },
+      "cityChanged": true, "legIndex": 3, "cityMemo": null,
+      "stayTonight": null, "stayCheckout": null,
       "weather": null }                              // 예보 범위 밖 → 3행 비움
   ],
   "archiveCount": 3,
   "activities": [                                    // 요청한 날짜의 일정만. sort_order 순
     { "id": 91, "title": "숙소 체크아웃", "startTime": "09:00",
-      "place": { "id": 12, "name": "시부야 스테이", "address": "…", "lat": 35.6, "lng": 139.7 },
+      "place": { "id": 12, "name": "도톤보리 호텔", "address": "…", "lat": 34.6, "lng": 135.5,
+                 "cityName": "오사카", "cityPlaceRef": "ChIJ…" },    // (v2.1) 도시 판정용
+      "outOfBaseCity": true,                         // (v2.1) 그날 기준 도시와 다름 → "· 오사카" 경고색
       "notifyEnabled": true, "departureNotifyEnabled": false,
+      "canDepartureNotify": true,                    // (v2.1) 도시 간 이동이면 false → 출발 알림 비활성
       "hasLog": false, "sortOrder": 0 },
     { "id": 92, "title": "기념품 사기", "startTime": null, "place": null,
-      "notifyEnabled": false, "departureNotifyEnabled": false, "hasLog": false, "sortOrder": 1 }
+      "notifyEnabled": false, "departureNotifyEnabled": false,
+      "canDepartureNotify": false, "hasLog": false, "sortOrder": 1 }
   ],
-  "legs": [                                          // 장소 있는 연속 두 일정 사이에만(§4.4)
+  "travelTimes": [                                   // (v2.1) 구 legs[] — 이름만 바뀐다
     { "fromActivityId": 91, "toActivityId": 93, "mode": "WALK",
-      "durationMinutes": 12, "distanceM": 900, "fallback": false }
-  ]
+      "durationMinutes": 12, "distanceM": 900, "fallback": false },
+    { "fromActivityId": 93, "toActivityId": 94, "mode": "CITY_MOVE",   // (v2.1) 도시 경계
+      "durationMinutes": null, "distanceM": null, "fallback": false,
+      "fromCityName": "오사카", "toCityName": "교토" }
+  ],
+  "stayMove": {                                      // (v2.1) 리스트 맨 아래 숙소 이동
+    "stayId": 77, "sameCity": true, "mode": "WALK", "durationMinutes": 8
+  }
 }
 ```
+
+**v2.1 추가 규칙**
+- `travelTimes[].mode = "CITY_MOVE"`이면 **소요시간을 계산하지 않는다.** FE는 `도시 이동`으로 그리고 탭 시 이동수단 시트 없이 곧바로 딥링크한다(v2.1 §3.4).
+- 도시 일치 판정은 `place.cityPlaceRef` 비교로만 한다. **좌표 거리로 추측하지 않는다.**
+- `stayMove.sameCity = false`면 `mode`·`durationMinutes`는 `null`이고 FE는 `숙소로 이동`으로만 표시한다.
+- `days[]`는 여행 전체를 항상 내려준다(날짜 탭이 전부 필요). 날씨 캐시는 **도시 단위 6시간** — 같은 도시 날짜는 한 번만 조회한다.
+- `trip.timezone`은 **없어졌다.** 화면이 쓰던 자리는 `days[i].baseCity.timezone`으로 옮긴다.
 
 쿼리 파라미터
 
@@ -211,11 +284,15 @@
 - 영향받은 일정의 알림을 재계산한다(§4.2 — 순서 변경은 출발 알림의 이동시간을 바꾼다).
 - `legs`는 **건드린 날짜 전체**의 구간이다(날짜 이동이면 두 날짜). 구간이 일정 id로 식별되므로 날짜가 섞여도 모호하지 않다. **보관함(`date: null`)은 포함하지 않는다** — 배정되지 않은 목록이라 순서에 이동 의미가 없다.
 
-### GET `/api/travel/trips/{tripId}/legs`
+### GET `/api/travel/trips/{tripId}/travel-time`  *(v2.0 `…/legs` 재명명)*
+
+> **v2.1에서 이름을 바꾼다.** `Leg`가 "연속 같은 도시 날짜 묶음"을 뜻하게 되어(v2.1 §2.4) 같은 단어가 두 뜻이 된다. 이동 쪽을 `travel-time`으로 떼어낸다. FE `LegRow` → `TravelTimeRow`, 보드 응답 `legs[]` → `travelTimes[]`도 함께 바꾼다.
+> **v2.1 추가**: 두 일정이 도시 경계를 넘으면 **400 `TRAVEL-ERR-015`** — 계산 대상이 아니다(시트 자체를 열지 않는다).
+
 이동수단 시트(§S-04)가 여는 **단건** 조회. 자동 판정되지 않은 수단을 물을 때만 쓴다.
 
 ```
-GET /api/travel/trips/12/legs?from=91&to=93&mode=WALK
+GET /api/travel/trips/12/travel-time?from=91&to=93&mode=WALK
 ```
 ```jsonc
 { "fromActivityId": 91, "toActivityId": 93, "mode": "WALK",
@@ -228,19 +305,87 @@ GET /api/travel/trips/12/legs?from=91&to=93&mode=WALK
 
 ---
 
+## 4.5 날짜 · 숙소 **(v2.1 신규)**
+
+### GET `/api/travel/trips/{tripId}/days`
+기간 전체의 날짜와 기준 도시. 보드 응답에도 같은 내용이 들어가지만, S-03 구간 편집기와 담기 시트가 일정 없이 날짜만 필요할 때 쓴다.
+
+```jsonc
+// Response.data
+[ { "dayId": 501, "dayIndex": 4, "date": "2026-10-27", "weekday": "화", "legIndex": 2,
+    "cityChanged": true, "cityMemo": null,
+    "baseCity": { "placeId": 22, "name": "교토", "timezone": "Asia/Tokyo",
+                  "currency": "JPY", "countryCode": "JP", "lat": 35.0116, "lng": 135.7681 } } ]
+```
+
+### PUT `/api/travel/days/{dayId}`
+**기준 도시 변경 / 도시 메모.** 날짜 탭 롱프레스 시트가 부른다.
+
+```jsonc
+// Request — 둘 다 선택. 보낸 필드만 바꾼다
+{ "baseCityPlaceId": 24, "cityMemo": "체크아웃 후 교토역 코인로커에 짐 보관" }
+```
+- `baseCityPlaceId`는 **`place_kind = CITY`** 여야 한다. 아니면 400 `TRAVEL-ERR-016`.
+- 기준 도시가 바뀌면 서버가 **연쇄 재계산**한다(v2.1 §3.3): PENDING 알림 재계산 → 그 날짜 이동시간 무효화 → 날씨 캐시 키 변경.
+- **이 날짜의 일정과 장소는 건드리지 않는다.** 경고도 내려보내지 않는다.
+- 하루만 바꾸면 구간이 쪼개진다(도쿄/닛코/도쿄 → 구간 3개). 정상이며 별도 확인을 받지 않는다.
+
+### GET `/api/travel/trips/{tripId}/city-legs`
+파생 구간. S-03 구간 편집기 초기값과 S-05 `전체` 지도가 쓴다.
+
+```jsonc
+// Response.data
+[ { "legIndex": 1, "cityPlaceId": 21, "cityName": "오사카", "days": 3,
+    "startDate": "2026-10-24", "endDate": "2026-10-26",
+    "timezone": "Asia/Tokyo", "lat": 34.6937, "lng": 135.5023 } ]
+```
+- **저장된 것이 아니라 `trip_day`에서 매번 계산한다**(v2.1 §2.4).
+- `전체` 지도의 마커는 **도시당 1개** — 같은 도시가 여러 구간에 나오면 **첫 방문 구간 번호**를 쓴다.
+
+### 숙소 CRUD
+
+```
+GET    /api/travel/trips/{tripId}/stays
+POST   /api/travel/trips/{tripId}/stays
+PUT    /api/travel/stays/{stayId}
+DELETE /api/travel/stays/{stayId}
+```
+
+```jsonc
+// POST / PUT Request
+{ "name": "교토 게스트하우스", "placeId": 31,
+  "checkInDate": "2026-10-27", "checkOutDate": "2026-10-28",
+  "checkInTime": "15:00", "checkOutTime": "11:00",
+  "bookingUrl": "https://…", "memo": null }
+```
+
+검증
+- `checkOutDate > checkInDate`, 둘 다 여행 기간 내
+- **기간 겹침 금지** — `[in, out)` 반열린 구간이 기존 숙소와 겹치면 **409 `TRAVEL-ERR-017`** + 겹치는 숙소 이름·기간을 함께 내려준다. FE는 "기존 숙소 기간을 먼저 줄여주세요"로 안내한다
+- 체크아웃일과 다음 체크인일이 같은 것은 **겹침이 아니다**(이동일)
+
+DELETE는 ConfirmDialog(destructive) 대상 — "이 숙소가 붙어 있던 날짜에서 모두 사라집니다."
+
+> **체크인·체크아웃 일정을 자동 생성하지 않는다.** 숙소 시트의 `일정으로 추가`를 눌렀을 때만 `POST /trips/{id}/activities`로 만든다. 자동 생성하면 지워도 되살아나는 일정이 된다.
+
+---
+
 ## 5. 장소 (2단계)
 
 전부 **BE 프록시 + 캐시**. 브라우저가 Google API를 직접 부르지 않는다.
 
 ### GET `/api/travel/places/cities?q=도쿄`
-S-03 목적지 검색. 도시 단위 결과만 돌려주고 **타임존·통화·좌표를 함께 확정**해서 내려준다.
+S-03 **구간 도시 선택**(v2.0에서는 목적지 검색). 도시 단위 결과만 돌려주고 **타임존·통화·좌표를 함께 확정**해서 내려준다.
 
 ```jsonc
 // Response.data
 [ { "googlePlaceId": "ChIJ…", "name": "도쿄", "address": "일본 도쿄도",
-    "lat": 35.6762, "lng": 139.6503, "timezone": "Asia/Tokyo", "currency": "JPY" } ]
+    "lat": 35.6762, "lng": 139.6503, "timezone": "Asia/Tokyo", "currency": "JPY",
+    "countryCode": "JP" } ]
 ```
-- 타임존은 좌표 → IANA 매핑, 통화는 국가 코드 → ISO 4217 매핑으로 서버가 결정한다. FE는 받아서 보여주기만 한다(§S-03의 "자동 지정됐어요" Alert).
+- 타임존은 좌표 → IANA 매핑, 통화는 국가 코드 → ISO 4217 매핑으로 서버가 결정한다. FE는 받아서 보여주기만 한다(§S-03 Alert).
+- **v2.1**: 여기서 고른 장소는 `place_kind = CITY`로 저장되고, 그 행만 `trip_day.base_place_id`가 될 수 있다.
+- 행정구역 타입 필터 범위는 [D-24](Travel-Open-Items) 참조 — `locality` 우선, 없으면 `administrative_area_level_1|2`.
 
 ### GET `/api/travel/places/search?q=&tripId=`
 S-06. 결과 20개(§S-06). 검색은 `tripId`의 목적지 좌표를 중심으로 편향시킨다(§1.5 "목적지 주변 우선").
@@ -294,21 +439,25 @@ S-09 검증용 즉시 발송. **3단계 실기기 3일 연속 검증(§5.1)에 �
 ## 7. 도구 (4단계)
 
 ### GET `/api/travel/trips/{tripId}/weather`
-Open-Meteo 프록시. 여행 좌표·기간 기준. 캐시 6시간.
+Open-Meteo 프록시. ~~여행 좌표~~ → **v2.1: 날짜별 기준 도시 좌표.** 캐시 6시간, **키는 도시 단위**.
 
 ```jsonc
-// Response.data
+// Response.data — v2.1
 {
   "source": "Open-Meteo", "license": "CC BY 4.0",   // 출처 표기 필수(§S-08)
-  "fetchedAt": "2026-08-07T09:00:00Z",
+  "fetchedAt": "2026-08-10T09:00:00Z",
   "daily": [
-    { "date": "2026-10-24", "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 }
+    { "date": "2026-10-24", "cityName": "오사카", "cityPlaceRef": "ChIJ…",
+      "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 }
   ],
   "hourly": {                                        // 선택 날짜 시간대별
     "2026-10-24": [ { "time": "09:00", "icon": "CLEAR", "temp": 14 } ]
   }
 }
 ```
+- **캐시 키는 `(cityPlaceRef, 날짜)`이지 여행이 아니다.** 오사카 3일이면 1회만 호출하고, 도쿄→닛코→도쿄면 도쿄 캐시를 공유한다.
+- **호출량 주의**: 도시 수만큼 호출이 는다. 도시 단위 캐시는 선택이 아니라 필수다([ELOG-023](ELOG-023-travel-external-api-call-cost)).
+- 서버가 **도시별로 묶어 한 번씩** 부르고 날짜에 다시 펼쳐 내린다. 날짜 수만큼 부르지 않는다.
 - 예보 범위 밖 날짜는 `daily`에서 **생략**한다(FE가 "예보 범위 밖" 처리).
 - `icon`은 enum(`CLEAR`·`CLOUD`·`RAIN`·`SNOW`)으로 정규화해서 내린다. lucide 매핑은 FE. **강수확률 60% 이상 강조(§1.8)는 FE 규칙**이다.
 
@@ -416,5 +565,9 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 | 15MB 초과 | — | FE가 고르는 순간 거른다(서버까지 오지 않는다) |
 | 없는 사진 삭제 · 남의 사진 | 404 | `TRAVEL-ERR-014` |
 | 여행 시작일 이전 기록 저장 | 400 | `TRAVEL-ERR-012` |
+| **(v2.1)** 도시 경계를 넘는 구간의 이동시간 단건 조회 | 400 | `TRAVEL-ERR-015`. 계산 대상이 아니다 — 시트를 열지 않는다 |
+| **(v2.1)** `place_kind != CITY`인 장소를 기준 도시로 지정 | 400 | `TRAVEL-ERR-016` |
+| **(v2.1)** 숙소 기간 겹침 | 409 | `TRAVEL-ERR-017`. 겹치는 숙소 이름·기간을 함께 반환 |
+| **(v2.1)** 도시 간 이동 일정에 출발 알림 활성화 | 400 | `TRAVEL-ERR-018`. FE가 먼저 비활성으로 막지만 서버도 거른다 |
 | 외부 API 실패(Places·Routes·날씨·환율) | 200 | **에러로 만들지 않는다.** 폴백값 + `fallback: true`로 화면이 계속 동작해야 한다 |
 | 푸시 구독 만료(410/404) | — | 서버가 구독 행을 삭제하고 조용히 넘어간다 |

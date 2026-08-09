@@ -1,6 +1,6 @@
 # 시스템 아키텍처: 여행 (Travel)
 
-> [확정 명세 v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [데이터 모델](Travel-Data-Model) · [API 설계](Travel-API-Spec) · [화면 설계](Travel-UI-Design) · [결정 기록](Travel-Open-Items)
+> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [데이터 모델](Travel-Data-Model) · [API 설계](Travel-API-Spec) · [화면 설계](Travel-UI-Design) · [결정 기록](Travel-Open-Items)
 
 ## 1. 개요
 
@@ -106,7 +106,29 @@ fe/src/pages/WorkspaceSelectPage.tsx
 
 ## 4. 타임존 — 이 모듈에서 가장 틀리기 쉬운 곳
 
-§4.1이 정본이다. **일정 시각은 여행 타임존의 벽시계 시각으로 저장한다.**
+> ### v2.1: 타임존의 주인이 여행 → **날짜**로 바뀐다
+>
+> **`trip.timezone`은 없어진다.** 모든 타임존은 `trip_day.base_place_id`가 가리키는 도시에서 온다. 아래 규칙은 그대로 유효하되 `trip.timezone`을 읽던 자리를 전부 `그 날짜의 기준 도시 타임존`으로 바꾼다.
+>
+> ```
+> 발송시각(UTC) = ZonedDateTime.of(
+>       activity_date, start_time,
+>       ZoneId.of( day(activity_date).baseCity.timezone ))   // ← v2.1
+>     .minusMinutes(notifyMinutes).toInstant()
+> ```
+>
+> **아침 요약만 예외다.** 도시가 바뀌는 날의 요약은 **전날 날짜의 타임존으로 전날 08:00**에 나간다. 그날 도시 기준으로 계산하면 이미 이동 중일 때 도착한다.
+>
+> | 파생값 | v2.0 | v2.1 |
+> |---|---|---|
+> | 여행 상태 | `trip.timezone` | **오늘에 해당하는 날짜**의 기준 도시 tz (기간 밖이면 첫날/마지막 날) |
+> | D-day | `trip.timezone` | **첫날**의 기준 도시 tz |
+> | 보드 헤더 `현지 09:42` | `trip.timezone` | **선택한 날짜**의 기준 도시 tz |
+> | 알림 발송시각 | `trip.timezone` | **그 일정이 속한 날짜**의 기준 도시 tz |
+>
+> `lib/tripClock.ts`가 **날짜 → 타임존** 함수를 갖는 형태로 바뀐다. 여행 하나에 타임존 하나라는 가정이 남아 있는 코드는 전부 찾아 고친다 — **가정이 하나라도 남으면 그 화면만 조용히 틀린다.**
+
+§4.1이 정본이다. **일정 시각은 벽시계 시각으로 저장한다**(v2.1: 그 날짜 기준 도시의 벽시계).
 
 | | 저장 | 표시 | 이유 |
 |---|---|---|---|

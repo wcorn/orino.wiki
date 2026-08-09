@@ -1,6 +1,8 @@
 # 데이터 모델: 여행 (Travel)
 
-> [확정 명세 v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
+> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
+>
+> **v2.1(다구간)로 스키마가 바뀐다.** `trip`에서 목적지 6개 컬럼이 빠지고 `trip_day`·`trip_stay`가 생긴다 → [§2.8](#28-trip_day-v21-신규) · [§2.9](#29-trip_stay-v21-신규) · [§4 마이그레이션](#4-마이그레이션-순서). 아래 `trip`·`travel_place` 표에 v2.1 표시를 달아 두었다.
 >
 > Liquibase: `047-create-travel-tables.yaml`(1·2단계) · `048`·`049`(3단계 푸시) · `050-create-trip-activity-log.yaml`(4단계).
 > 컨벤션 — 불리언은 **`BIT(1)`**(Hibernate `validate` 호환), 절대시각은 엔티티 `Instant` / DB `DATETIME(6)`, 단일 사용자지만 최상위 엔티티에 **`member_id` 스코프**를 둔다(`Note`·`Moment` 관례).
@@ -14,15 +16,21 @@ trip 1 ──< trip_activity ──? travel_place        (activity.place_id, NUL
  │              │
  │              1 ──? trip_activity_log 1 ──< trip_activity_photo
  │
+ ├──< trip_day  ── travel_place                  (v2.1) day.base_place_id, NOT NULL — 날짜의 기준 도시
+ ├──< trip_stay ──? travel_place                 (v2.1) stay.place_id, NULL 허용
+ │
  └──< push_notification >── push_subscription (발송 시점 조인, FK 아님)
 
-trip.destination_place_id ──? travel_place       (목적지 도시)
+trip.destination_place_id ──? travel_place       (목적지 도시) — v2.1에서 삭제
 travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(같은 장소를 두 번 저장하지 않는다)
+구간(Leg)은 테이블이 아니다 — 연속된 같은 base_place_id 날짜를 묶어 파생한다
 ```
 
 | 테이블 | 역할 |
 |---|---|
 | `trip` | 여행 1건. 상태(예정/진행 중/완료)는 **저장하지 않고 파생** |
+| `trip_day` | **(v2.1)** 여행 기간의 날짜 1건. 기준 도시를 갖는다. 기간 내 모든 날짜에 반드시 존재 |
+| `trip_stay` | **(v2.1)** 숙소 1건. 기준 도시와 무관하게 체크인~체크아웃 날짜에 붙는다 |
 | `trip_activity` | 일정 1건. `activity_date IS NULL` = **미배정 보관함** |
 | `travel_place` | 장소 캐시. 여행을 넘어 멤버 단위로 재사용 |
 | `trip_activity_log` | 일정당 최대 1건의 사후 기록(평점·메모) |
@@ -40,15 +48,14 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 |---|---|---|---|
 | id | BIGINT | PK, AI | |
 | member_id | BIGINT | NOT NULL | 소유 멤버(스코프) |
-| title | VARCHAR(50) | NOT NULL | 최대 50자(§2.1). 미입력 시 목적지명으로 채워 저장 |
-| destination_name | VARCHAR(100) | NOT NULL | 목적지 표시명(denormalize). 목록 카드 메타에 쓴다 |
-| destination_place_id | BIGINT | FK→travel_place(id), NULL | 검색으로 고른 목적지 도시. **1단계는 NULL**(수동 입력) |
+| title | VARCHAR(50) | NOT NULL | 최대 50자(§2.1). ~~미입력 시 목적지명으로 채워 저장~~ → **v2.1: 필수. 자동 기본값 없음** |
+| ~~destination_name~~ | VARCHAR(100) | | **v2.1 삭제** — 날짜로 내려감 |
+| ~~destination_place_id~~ | BIGINT | | **v2.1 삭제** |
 | start_date | DATE | NOT NULL | |
 | end_date | DATE | NOT NULL | `>= start_date` (애플리케이션 검증) |
-| timezone | VARCHAR(64) | NOT NULL | IANA ID (`Asia/Tokyo`) |
-| currency | CHAR(3) | NOT NULL | ISO 4217 (`JPY`) |
-| lat | DECIMAL(10,7) | NULL | 목적지 좌표 — **날씨 조회 기준점** |
-| lng | DECIMAL(10,7) | NULL | |
+| ~~timezone~~ | VARCHAR(64) | | **v2.1 삭제** → `trip_day.base_place_id`의 타임존 |
+| ~~currency~~ | CHAR(3) | | **v2.1 삭제** → 기준 도시의 통화 |
+| ~~lat~~ / ~~lng~~ | DECIMAL(10,7) | | **v2.1 삭제** → 날짜별 기준 도시 좌표로 날씨 조회 |
 | default_notify_minutes | INT | NOT NULL, DEFAULT 15 | 여행 단위 기본 알림 시점(§1.2) |
 | morning_summary_enabled | BIT(1) | NOT NULL, DEFAULT b'0' | 아침 요약 알림(§4.3) |
 | created_at / updated_at | DATETIME(6) | NOT NULL | JPA Auditing |
@@ -58,6 +65,8 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 - `idx_trip_member_end (member_id, end_date DESC)` — 완료 정렬(종료일 내림차순)
 
 > **상태 컬럼을 두지 않는다.** `LocalDate.now(ZoneId.of(timezone))`와 기간을 비교해 매 조회 시 파생한다(§2.1). 저장하면 날짜가 넘어갈 때 갱신할 주체가 없어 반드시 어긋난다.
+>
+> **v2.1**: 판정에 쓰는 타임존이 `trip.timezone` → **오늘에 해당하는 `trip_day`의 기준 도시 타임존**으로 바뀐다. 기간 밖이면 첫날(예정) / 마지막 날(완료)의 타임존. 상태를 저장하지 않는다는 원칙은 그대로다.
 
 ### 2.2 trip_activity
 
@@ -102,9 +111,14 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | phone | VARCHAR(50) | NULL | 장소 상세용 |
 | rating | DECIMAL(2,1) | NULL | 구글 평점(§S-06 결과 카드) |
 | opening_hours | JSON | NULL | 캐시. 30일 만료 |
-| photo_object_key | VARCHAR(512) | NULL | **MinIO에 캐시한 대표 사진** key (`travel/places/{placeId}/{uuid}.jpg`). 대표 한 장만 받는다 |
-| photo_attribution | VARCHAR(500) | NULL | Google 사진 저작자. **사진을 보여주는 곳마다 함께 표시해야 한다.** 지금은 `displayName` 하나만 담는데 원본은 `displayName`·`uri`·`photoUri`를 가진 **배열**이라 링크가 빠진다 → JSON으로 바꿔야 한다(#1102) |
-| details_refreshed_at | DATETIME(6) | NULL | 영업시간·사진 갱신 시각. **+30일이 지나면 재조회**(§4.7) |
+| ~~photo_object_key~~ / ~~photo_attribution~~ | | | **삭제됨** — 장소 사진 미도입(D-16). Liquibase `052`, #1117 |
+| city_name | VARCHAR(100) | NULL | **(v2.1)** 이 장소가 속한 도시 표시명 |
+| city_place_ref | VARCHAR(255) | NULL | **(v2.1)** 도시 식별자(구글 장소 id). **도시 일치 판정은 이 값으로만 한다** |
+| country_code | CHAR(2) | NULL | **(v2.1)** ISO 3166-1 alpha-2. 통화·번역 목적 언어 파생 |
+| timezone | VARCHAR(64) | NULL | **(v2.1)** IANA ID. 기준 도시로 쓰일 때 필수 |
+| currency | CHAR(3) | NULL | **(v2.1)** ISO 4217 |
+| place_kind | VARCHAR(20) | NOT NULL, DEFAULT `POI` | **(v2.1)** `CITY` · `POI`. **`CITY`만 기준 도시로 지정할 수 있다** |
+| details_refreshed_at | DATETIME(6) | NULL | 영업시간 갱신 시각. **+30일이 지나면 재조회**(§4.7) |
 | manual_entry | BIT(1) | NOT NULL, DEFAULT b'0' | 직접 입력 여부(§2.3). **`manual`은 MySQL 8.4 예약어**라 쓸 수 없다 |
 | created_at / updated_at | DATETIME(6) | NOT NULL | |
 
@@ -184,7 +198,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | activity_id | BIGINT | FK→trip_activity(id), NULL, **ON DELETE CASCADE** | 아침 요약은 NULL |
 | type | VARCHAR(20) | NOT NULL | `ACTIVITY` · `DEPARTURE` · `MORNING_SUMMARY` |
 | target_date | DATE | NULL | 아침 요약이 가리키는 날짜 |
-| scheduled_at | DATETIME(6) | NOT NULL | **UTC 절대시각.** 벽시계 시각을 `trip.timezone`으로 환산한 결과 |
+| scheduled_at | DATETIME(6) | NOT NULL | **UTC 절대시각.** 벽시계 시각을 ~~`trip.timezone`~~ → **v2.1: 해당 날짜 `trip_day`의 기준 도시 타임존**으로 환산한 결과. 아침 요약은 도시가 바뀌는 날이면 **전날 날짜의 타임존**을 쓴다 |
 | status | VARCHAR(20) | NOT NULL | `PENDING` · `SENT` · `FAILED` · `CANCELED` |
 | sent_at | DATETIME(6) | NULL | |
 | fail_reason | VARCHAR(255) | NULL | |
@@ -197,16 +211,71 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 > **payload(제목·본문)를 저장하지 않는다.** 발송 시점에 `trip_activity`를 조인해 조립한다. §4.2 재계산 트리거에 "제목 변경"이 없으므로, 저장해두면 제목만 고친 일정이 옛 제목으로 알림된다.
 > 재계산은 **삭제가 아니라 `CANCELED` 전이 + 신규 INSERT**로 한다. 알림이 왜 그 시각에 갔는지(혹은 안 갔는지)를 나중에 추적할 수 있어야 한다.
 
+### 2.8 trip_day **(v2.1 신규)**
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | BIGINT | PK, AI | |
+| trip_id | BIGINT | FK→trip(id), NOT NULL, **ON DELETE CASCADE** | |
+| day_date | DATE | NOT NULL | 여행 기간 내. **`date`는 MySQL 함수명과 혼동되므로 쓰지 않는다** |
+| base_place_id | BIGINT | FK→travel_place(id), NOT NULL | **기준 도시.** `place_kind = CITY`인 행만 허용(애플리케이션 검증) |
+| city_memo | VARCHAR(200) | NULL | "체크아웃 후 교토역 코인로커에 짐 보관" |
+| created_at / updated_at | DATETIME(6) | NOT NULL | |
+
+인덱스
+- `uk_day_trip_date (trip_id, day_date)` — **UNIQUE.** 하루에 기준 도시는 하나다
+- 보드 조회는 `trip_id`로 전 기간을 한 번에 읽는다(최대 30행 남짓이라 추가 인덱스 불필요)
+
+> **기간 내 모든 날짜에 행이 반드시 존재한다.** 비어 있는 날짜를 허용하면 타임존이 없는 날이 생기고, 그 순간 알림·날씨·상태 판정이 전부 NPE 아니면 조용한 오답이 된다. 여행 생성·기간 변경 트랜잭션에서 **날짜 집합을 항상 기간과 일치시킨다.**
+>
+> - 기간을 늘리면 새 날짜는 **직전(마지막) 날짜의 `base_place_id`를 상속**한다
+> - 기간을 줄이면 잘린 날짜 행을 지우고, 그 날짜의 일정을 `activity_date = NULL`(보관함)로 옮긴다
+>
+> **구간(Leg) 테이블을 만들지 않는다.** 연속된 같은 `base_place_id`를 묶어 파생한다. 구간을 저장하면 날짜와 구간이 어긋날 수 있는 상태가 두 개 생긴다.
+
+### 2.9 trip_stay **(v2.1 신규)**
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | BIGINT | PK, AI | |
+| trip_id | BIGINT | FK→trip(id), NOT NULL, **ON DELETE CASCADE** | |
+| name | VARCHAR(100) | NOT NULL | |
+| place_id | BIGINT | FK→travel_place(id), NULL, ON DELETE SET NULL | 좌표·도시 판정에 쓴다 |
+| check_in_date | DATE | NOT NULL | |
+| check_out_date | DATE | NOT NULL | **`> check_in_date`** (애플리케이션 검증) |
+| check_in_time | TIME | NULL | 벽시계 시각 |
+| check_out_time | TIME | NULL | 벽시계 시각 |
+| booking_url | VARCHAR(500) | NULL | |
+| memo | VARCHAR(500) | NULL | |
+| created_at / updated_at | DATETIME(6) | NOT NULL | |
+
+인덱스: `idx_stay_trip_checkin (trip_id, check_in_date)`
+
+판정 규칙 — **DB가 아니라 애플리케이션에서 한다.**
+
+```
+stayTonight(day)  = check_in_date <= day <  check_out_date    오늘 밤 자는 곳
+stayCheckout(day) = check_out_date == day                     오늘 체크아웃하는 곳
+```
+
+- **기간이 겹치는 숙소는 저장할 수 없다** — `[in, out)` 반열린 구간 겹침을 저장 전 검증한다. 겹치면 400으로 막고 기존 숙소 기간을 먼저 줄이도록 안내한다.
+- 체크아웃일은 겹침이 아니다. `10.24–10.27` 다음에 `10.27–10.29`는 정상이다(이동일).
+- **기준 도시와 무관하다.** 닛코 당일치기 날의 기준 도시는 닛코지만 자는 곳은 도쿄일 수 있다.
+- 여행 기간을 줄이면 걸쳐 있던 숙소의 `check_out_date`를 새 종료일로 당긴다. 그 결과 `in >= out`이 되면 숙소를 삭제한다.
+
 ---
 
 ## 3. 파생 규칙 (저장하지 않는 값)
 
 | 값 | 계산 | 위치 |
 |---|---|---|
-| 여행 상태 | `today(trip.timezone)` vs `start_date`/`end_date` | BE `TripStatus` · FE `lib/tripStatus.ts` |
-| D-day | `start_date − today(trip.timezone)` | 동일 |
+| 여행 상태 | `today(오늘 날짜의 기준 도시 tz)` vs `start_date`/`end_date` | BE `TripStatus` · FE `lib/tripStatus.ts` |
+| D-day | `start_date − today(첫날 기준 도시 tz)` | 동일 |
 | 일차 번호 | `activity_date − start_date + 1` | 동일 |
-| 이동시간 | Haversine → 모드 판정 → Routes 캐시 | BE, 보드 응답에 포함 |
+| **구간(Leg)** | 연속된 같은 `trip_day.base_place_id` 묶음 | BE `LegDeriver` · FE `lib/legs.ts` |
+| **오늘 밤 숙소 / 체크아웃 숙소** | `stayTonight` / `stayCheckout` (§2.9) | BE · FE `lib/stayForDay.ts` |
+| **대표 국가** | 날짜들의 기준 도시 `country_code` 집합 | BE |
+| 이동시간 | 도시 일치 판정 → Haversine → 모드 판정 → Routes 캐시 | BE, 보드 응답에 포함 |
 | 오프라인 저장 용량 | Cache Storage / IndexedDB 실측(`navigator.storage.estimate()`) | FE (S-09) |
 
 > 런타임 캐시 이름(`travel-api`)은 `shared/lib/cacheNames.ts` 한 곳에 둔다. 서비스워커와 설정 화면이 각자 문자열을 들면 한쪽만 고쳤을 때 **화면은 "저장된 것 없음"이라 하고 캐시는 계속 쌓인다**.
@@ -220,5 +289,22 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `049-create-push-notification.yaml` | 3 | `push_notification` |
 | `050-create-trip-activity-log.yaml` | 4 | `trip_activity_log` |
 | `051-create-trip-activity-photo.yaml` | 4 | `trip_activity_photo` |
+| `052-drop-travel-place-photo-columns.yaml` | — | 장소 사진 컬럼 제거 (D-16, #1117) |
+| **`053-travel-multi-city.yaml`** | **v2.1-1** | **아래 순서를 한 파일에 담는다** |
+
+### 4.1 `053` 안의 순서 (v2.1)
+
+한 파일에 순서대로 넣는다. **컬럼 삭제를 백필과 분리하면 중간 상태에서 배포가 물릴 수 있다.**
+
+1. `travel_place`에 v2.1 컬럼 추가 (`city_name` · `city_place_ref` · `country_code` · `timezone` · `currency` · `place_kind`)
+2. 기존 `trip.destination_place_id`가 가리키던 장소를 `place_kind = CITY`로 표시하고, `trip.timezone`·`currency`를 그 장소에 복사
+3. `trip_day` · `trip_stay` 생성
+4. **백필** — 여행 1건당 `start_date`~`end_date` 전 날짜에 `trip_day` INSERT, `base_place_id`는 그 여행의 목적지 장소 (기존 여행 = 단일 도시 여행이므로 전 날짜 동일)
+   - 목적지 장소가 NULL인 여행(1단계 수동 입력분)은 `destination_name`·`timezone`·`currency`·좌표로 `travel_place`를 만들어 붙인다
+5. `trip`에서 `destination_name` · `destination_place_id` · `timezone` · `currency` · `lat` · `lng` DROP
+
+> `rollback`을 반드시 적는다. 5번이 실행된 뒤에는 목적지 정보가 `trip_day`에만 남으므로, 롤백은 **`trip_day`에서 되돌려 채우는** 방향이어야 한다.
+>
+> 실사용 데이터가 아직 없어 손실 위험은 낮지만, **백필 없이 컬럼만 지우면 기존 여행이 전부 타임존을 잃고 상태 판정이 죽는다.** 순서를 지킨다.
 
 > 1단계에서 `travel_place`를 미리 만드는 이유: `trip.destination_place_id`·`trip_activity.place_id` FK를 나중에 추가하면 ALTER가 필요하다. 테이블은 처음부터 두고 2단계에 **쓰기 시작**한다.
