@@ -396,12 +396,28 @@ DELETE /api/travel/stays/{stayId}
   "checkInDate": "2026-10-27", "checkOutDate": "2026-10-28",
   "checkInTime": "15:00", "checkOutTime": "11:00",
   "bookingUrl": "https://…", "memo": null }
+
+// Response.data — 목록은 이 객체의 배열(checkInDate 오름차순)
+{ "stayId": 77, "name": "교토 게스트하우스", "placeId": 31,
+  "checkInDate": "2026-10-27", "checkOutDate": "2026-10-28",
+  "checkInTime": "15:00", "checkOutTime": "11:00",
+  "bookingUrl": "https://…", "memo": null,
+  "nights": 1 }                                  // 묵는 밤 수 — 반열린 구간이라 날짜 차이 그대로
+
+// 겹침 거절 (409)
+{ "code": "TRAVEL-ERR-017", "message": "이미 숙소가 잡힌 기간입니다.",
+  "data": { "stayId": 76, "name": "도톤보리 호텔",
+            "checkInDate": "2026-10-24", "checkOutDate": "2026-10-27" } }
 ```
 
 검증
-- `checkOutDate > checkInDate`, 둘 다 여행 기간 내
+- `checkOutDate > checkInDate`(400 `TRAVEL-ERR-002`), 둘 다 여행 기간 내(400 `TRAVEL-ERR-007`)
 - **기간 겹침 금지** — `[in, out)` 반열린 구간이 기존 숙소와 겹치면 **409 `TRAVEL-ERR-017`** + 겹치는 숙소 이름·기간을 함께 내려준다. FE는 "기존 숙소 기간을 먼저 줄여주세요"로 안내한다
 - 체크아웃일과 다음 체크인일이 같은 것은 **겹침이 아니다**(이동일)
+- 수정은 **자기 자신과 겹치지 않는다** — 기간을 그대로 두고 이름만 고치는 요청이 막히면 안 된다
+- 없는 숙소·남의 숙소는 404 `TRAVEL-ERR-020`
+
+> **마지막 날 밤은 담을 수 없다.** 체크아웃일도 여행 기간 안이어야 하므로, 종료일 밤에 묵으려면 여행 기간을 하루 늘려야 한다. 기간 단축 시 숙소를 종료일까지 당기는 규칙(v2.1 §3.2)과 같은 전제다.
 
 DELETE는 ConfirmDialog(destructive) 대상 — "이 숙소가 붙어 있던 날짜에서 모두 사라집니다."
 
