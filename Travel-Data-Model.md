@@ -303,7 +303,11 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
    - 목적지 장소가 NULL인 여행(1단계 수동 입력분)은 `destination_name`·`timezone`·`currency`·좌표로 `travel_place`를 만들어 붙인다
 5. `trip`에서 `destination_name` · `destination_place_id` · `timezone` · `currency` · `lat` · `lng` DROP
 
-> `rollback`을 반드시 적는다. 5번이 실행된 뒤에는 목적지 정보가 `trip_day`에만 남으므로, 롤백은 **`trip_day`에서 되돌려 채우는** 방향이어야 한다.
+> `rollback`을 반드시 적는다. 5번이 실행된 뒤에는 목적지 정보가 `trip_day`에만 남으므로, 롤백은 **`trip_day`의 첫날 기준 도시에서 되돌려 채우는** 방향이어야 한다.
+>
+> 파일 맨 앞에 `tagDatabase: pre-travel-multi-city`를 둔다 — changeSet 수를 세지 않고 `liquibase rollback pre-travel-multi-city` 한 줄로 되돌린다.
+>
+> `trip_day`·`trip_stay`는 **자동 롤백을 쓰지 않는다.** 자동 롤백은 changeSet을 거꾸로 되짚어 인덱스부터 지우는데, `(trip_id, …)` 인덱스는 FK가 쓰고 있어 MySQL이 `Cannot drop index … needed in a foreign key constraint`로 거부한다. `dropTable`을 명시하면 인덱스·FK가 함께 사라진다.
 >
 > 실사용 데이터가 아직 없어 손실 위험은 낮지만, **백필 없이 컬럼만 지우면 기존 여행이 전부 타임존을 잃고 상태 판정이 죽는다.** 순서를 지킨다.
 
