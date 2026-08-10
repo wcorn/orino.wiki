@@ -173,7 +173,8 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
     { "dayId": 501, "dayIndex": 4, "date": "2026-10-27", "weekday": "화", "activityCount": 4,
       "baseCity": {                                  // (v2.1) 그날의 기준 도시 — 모든 파생의 출처
         "placeId": 22, "name": "교토", "timezone": "Asia/Tokyo", "currency": "JPY",
-        "countryCode": "JP", "lat": 35.0116, "lng": 135.7681
+        "countryCode": "JP", "cityPlaceRef": "ChIJ_kyoto",  // 도시 식별자 — 보관함 그룹·담기 시트가 이 값으로 묶는다
+        "lat": 35.0116, "lng": 135.7681
       },
       "cityChanged": true,                           // (v2.1) 직전 날짜와 도시가 다름 → 탭 왼쪽 구분선
       "legIndex": 2,                                 // (v2.1) 이 날짜가 속한 구간 번호
@@ -184,7 +185,8 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
       "weather": { "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 } },
     { "dayId": 502, "dayIndex": 5, "date": "2026-10-28", "weekday": "수", "activityCount": 3,
       "baseCity": { "placeId": 23, "name": "나고야", "timezone": "Asia/Tokyo", "currency": "JPY",
-                    "countryCode": "JP", "lat": 35.1815, "lng": 136.9066 },
+                    "countryCode": "JP", "cityPlaceRef": "ChIJ_nagoya",
+                    "lat": 35.1815, "lng": 136.9066 },
       "cityChanged": true, "legIndex": 3, "cityMemo": null,
       "stayTonight": null, "stayCheckout": null,
       "weather": null }                              // 예보 범위 밖 → 3행 비움
@@ -319,7 +321,8 @@ GET /api/travel/trips/12/travel-time?from=91&to=93&mode=WALK
 [ { "dayId": 501, "dayIndex": 4, "date": "2026-10-27", "weekday": "화", "legIndex": 2,
     "cityChanged": true, "cityMemo": null,
     "baseCity": { "placeId": 22, "name": "교토", "timezone": "Asia/Tokyo",
-                  "currency": "JPY", "countryCode": "JP", "lat": 35.0116, "lng": 135.7681 } } ]
+                  "currency": "JPY", "countryCode": "JP", "cityPlaceRef": "ChIJ_kyoto",
+                  "lat": 35.0116, "lng": 135.7681 } } ]
 ```
 
 ### PUT `/api/travel/days/{dayId}`
@@ -335,6 +338,7 @@ GET /api/travel/trips/12/travel-time?from=91&to=93&mode=WALK
 - 응답은 바꾼 날짜 하나가 아니라 **기간 전체의 날짜**다. 하루를 바꾸면 구간이 다시 나뉘어 앞뒤 날짜의 `legIndex`·`cityChanged`까지 달라진다.
 - 도시는 **`baseCityPlaceId` 또는 `baseCityGooglePlaceId` 중 하나**로 지정한다(둘 다 보내면 400). 둘 다 없으면 도시를 바꾸지 않는다는 뜻이다.
   - `baseCityGooglePlaceId`를 받는 이유는 구간 입력(§4.2 `legs[]`)과 같다: 여행에 아직 없는 도시로 하루를 옮길 때 화면이 먼저 장소를 만들면 **도시 식별자가 없어** 그날 일정이 전부 "다른 도시"(`outOfBaseCity`)로 표시된다. 서버가 담으면서 식별자를 붙인다.
+- `baseCity.cityPlaceRef`는 **직접 입력한 도시에는 없다**(null). 화면은 이 값이 있을 때만 도시로 묶는다 — 이름으로 묶지 않는다(D-23).
 - `baseCityPlaceId`는 **`place_kind = CITY`** 여야 한다. 아니면 400 `TRAVEL-ERR-016`. 없는 날짜는 404 `TRAVEL-ERR-019`.
 - 기준 도시가 바뀌면 서버가 **연쇄 재계산**한다(v2.1 §3.3). 다만 실제로 손댈 것은 **PENDING 알림 재계산 하나뿐**이다 — 통화·날씨·검색 좌표는 저장하지 않고 조회할 때 기준 도시에서 파생하므로 다음 조회부터 새 값이 나온다. **이동시간 캐시도 무효화할 것이 없다**: 키가 좌표 쌍 + 이동수단이라(§4.4) 도시가 바뀌어도 두 장소 사이 거리는 그대로고, 도시 변경이 실제로 바꾸는 것은 *도시 경계 판정*이라 3단계 규칙과 함께 붙는다.
 - **이 날짜의 일정과 장소는 건드리지 않는다.** 경고도 내려보내지 않는다.
