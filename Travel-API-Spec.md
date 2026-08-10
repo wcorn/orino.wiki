@@ -67,16 +67,39 @@
 ```jsonc
 // Response.data
 {
-  "ongoing": { "id": 3, "title": "도쿄 3박 4일", "boardPath": "/travel/trips/3/board" }, // 없으면 null
+  "ongoing": {                                 // 없으면 null
+    "id": 3, "title": "일본 9박 10일", "boardPath": "/travel/trips/3/board",
+    "startDate": "2026-10-24", "endDate": "2026-11-02", "activityCount": 27,
+    "cities": {                                // (v2.1) 도시 요약 — 아래 참조
+      "names": ["오사카", "교토"], "count": 2,
+      "today": "교토", "movedFrom": "오사카",   // 오늘 옮기는 날이면 어제 도시가 온다
+      "todayDayIndex": 4, "todayTimezone": "Asia/Tokyo", "todayCurrency": "JPY"
+    }
+  },
   "next": {                                    // 다음 예정 여행. 없으면 null
     "id": 3, "title": "도쿄 3박 4일", "destinationName": "도쿄",
     "startDate": "2026-10-24", "endDate": "2026-10-27",
-    "dDay": 78, "activityCount": 13
+    "dDay": 78, "activityCount": 13,
+    "cities": { "names": ["도쿄"], "count": 1, "today": null, "movedFrom": null,
+                "todayDayIndex": null, "todayTimezone": null, "todayCurrency": null }
   },
   "recentCompleted": { "id": 2, "title": "오사카 2박 3일", "endDate": "2026-05-11", "activityCount": 9 }
 }
 ```
 - 세 필드가 전부 `null`이면 FE는 "여행 만들기" 단일 버튼만 그린다(§S-01).
+
+#### `cities` — 도시 요약 **(v2.1)**
+
+여행을 **고르는 자리**(`/select` · S-01 · S-02)가 함께 쓴다. **줄이는 규칙은 화면이 갖고 서버는 줄이기 전의 사실만 준다** — 4개 초과 생략(`오사카 → 교토 → … → 도쿄`)은 FE 포맷터 한 곳에 있다.
+
+| 필드 | 뜻 |
+|---|---|
+| `names` | 구간 순서의 도시 이름. **연속 중복은 이미 접혀 있다**(도쿄 → 닛코 → 도쿄는 셋 — 사이가 끊기면 다른 구간이다) |
+| `count` | 서로 다른 도시 수. 같은 도시를 다시 방문해도 하나 |
+| `today` · `movedFrom` | 오늘의 기준 도시와, 오늘 바뀌었다면 어제의 도시. **진행 중이 아니면 둘 다 null** |
+| `todayDayIndex` · `todayTimezone` · `todayCurrency` | 오늘이 며칠째이고 그 도시의 타임존·통화는 무엇인지 |
+
+- 이 값들은 목록·요약이 상태 판정을 위해 **이미 읽어 둔 날짜별 기준 도시**에서 나온다 — 추가 조회가 0이다. 여행마다 `/city-legs`를 부르면 그때부터 N+1이다.
 
 ### GET `/api/travel/trips?status=UPCOMING|ONGOING|COMPLETED`
 `status` 생략 시 전체. 정렬은 서버가 확정한다 — 예정·진행 중은 `startDate` 오름차순, 완료는 `endDate` 내림차순(§S-02).
@@ -88,7 +111,9 @@
   "trips": [
     { "id": 3, "title": "도쿄 3박 4일", "destinationName": "도쿄",
       "startDate": "2026-10-24", "endDate": "2026-10-27",
-      "status": "UPCOMING", "dDay": 78, "activityCount": 13 }
+      "status": "UPCOMING", "dDay": 78, "activityCount": 13,
+      "cities": { "names": ["도쿄"], "count": 1, "today": null, "movedFrom": null,
+                  "todayDayIndex": null, "todayTimezone": null, "todayCurrency": null } }
   ]
 }
 ```
