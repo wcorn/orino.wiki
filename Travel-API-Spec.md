@@ -102,16 +102,18 @@
   "startDate": "2026-10-24",
   "endDate": "2026-11-02",
   "legs": [                        // 구간 = 도시 + 일수. 순서가 곧 방문 순서
-    { "cityPlaceId": 21, "days": 3 },
-    { "cityPlaceId": 22, "days": 1 },
+    { "cityPlaceId": 21, "days": 3 },              // 이미 담아 둔 도시
+    { "cityGooglePlaceId": "ChIJ_kyoto", "days": 1 },  // 검색 결과 그대로
     { "cityPlaceId": 23, "days": 1 }
   ],
   "defaultNotifyMinutes": 15
 }
 ```
 
-검증 — `endDate >= startDate`, `title` 1~50자, `legs`는 1개 이상, 각 `days >= 1`, `cityPlaceId`는 **`place_kind = CITY`인 장소**.
+검증 — `endDate >= startDate`, `title` 1~50자, `legs`는 1개 이상, 각 `days >= 1`, `cityPlaceId`는 **`place_kind = CITY`인 장소**(아니면 400 `TRAVEL-ERR-016`).
 
+- 구간의 도시는 **`cityPlaceId`와 `cityGooglePlaceId` 중 정확히 하나**로 지정한다. 둘 다 없거나 둘 다 있으면 400.
+  - `cityGooglePlaceId`는 검색 결과를 그대로 보내는 길이다. 서버가 담고(`upsert`) `place_kind = CITY`로 승격한다 — **일정 담기와 같은 패턴**이다. 고르기 전에 저장부터 하라고 하면 저장했다가 취소한 도시가 쌓인다.
 - **`sum(days)`와 기간이 달라도 저장한다**(v2.1 §3.1). 부족하면 마지막 구간 도시를 남은 날짜에 이어 쓰고, 초과하면 뒤 구간이 잘린다. 400으로 막지 않는다.
 - 서버는 `legs`를 날짜로 전개해 **기간 전체의 `trip_day`를 한 트랜잭션에서 생성**한다.
 - 타임존·통화·좌표는 받지 않는다. 도시 장소에서 파생한다.
@@ -408,6 +410,17 @@ S-06. 결과 20개(§S-06). 검색은 `tripId`의 목적지 좌표를 중심으�
 
 ### POST `/api/travel/places`
 직접 입력(§S-06 "검색 결과가 없어요" → 직접 입력). `manual = true`로 저장.
+
+```jsonc
+// Request
+{ "name": "울란바토르", "address": null, "lat": null, "lng": null,
+  "kind": "CITY",                  // (v2.1) 생략하면 POI
+  "timezone": "Asia/Ulaanbaatar",  // kind=CITY 일 때만. IANA ID가 아니면 400 TRAVEL-ERR-003
+  "currency": "MNT" }              // kind=CITY 일 때만. ISO 4217이 아니면 400 TRAVEL-ERR-004
+```
+
+- **`kind = CITY`면 기준 도시로 쓸 수 있는 도시 장소가 된다**(v2.1). 도시 검색이 못 찾는 곳으로 가는 여행도 기준 도시가 없으면 그 여행의 어느 날짜도 타임존을 갖지 못한다. 구글이 알려줄 수 없으므로 그때만 타임존·통화를 사용자에게 받는다.
+- 여행 생성·수정에서 없어진 타임존·통화 검증이 이 자리로 옮겨 왔다.
 
 ---
 
