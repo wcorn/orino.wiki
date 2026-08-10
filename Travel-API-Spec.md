@@ -228,7 +228,7 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
 | `archive` | `true` | 보관함(`activity_date IS NULL`) |
 | (생략) | | 진행 중이면 **여행 타임존의 오늘**, 아니면 1일차 |
 
-- `legs[].fallback = true`이면 Routes 호출이 실패·차단된 것 → FE는 `약 N.Nkm`로 표기(§4.4).
+- `travelTimes[].fallback = true`이면 Routes 호출이 실패·차단된 것 → FE는 `약 N.Nkm`로 표기(§4.4).
 - `days[].weather`는 여행 전체 기간을 항상 내려준다(날짜 탭이 전부 필요). 캐시 6시간.
 - 오프라인에서는 SW 캐시가 이 응답을 그대로 돌려주므로 이동시간·날씨가 함께 보인다. FE는 `fallback`과 무관하게 **캐시 표시(회색)** 처리를 `navigator.onLine`으로 판단한다.
 
