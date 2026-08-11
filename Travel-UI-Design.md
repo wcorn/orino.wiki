@@ -367,7 +367,8 @@
 | **(v2.1)** `LegEditor` / `LegRow` / `LegSumBar` | `features/travel/trip/` | S-03 구간 입력 |
 | **(v2.1)** `BaseCitySheet` | `features/travel/board/` | 날짜 탭 롱프레스 → 기준 도시 변경 |
 | **(v2.1)** `StayBadge` / `StaySheet` / `StayForm` | `features/travel/stay/` | 숙소 배지·상세 시트·입력 |
-| **(v2.1)** `CityMoveRow` / `StayMoveRow` | `features/travel/board/` | 도시 이동 · 숙소 이동 행 |
+| **(v2.1)** `StayMoveRow` | `features/travel/board/` | 숙소 이동 행 |
+| ~~**(v2.1)** `CityMoveRow`~~ | — | **만들지 않았다(#1142).** `도시 이동`은 별도 행이 아니라 `TravelTimeRow`가 `crossCity`로 가르는 **한 갈래**다 — 같은 자리·같은 크기·같은 오프라인 규칙을 쓰는데 껍데기를 두 벌 두면 한쪽만 고쳐지는 날이 온다 |
 | **(v2.1)** `SearchCityChip` | `features/travel/places/` | S-06 기준 도시 칩 |
 | **(v2.1 재명명)** `LegRow` → `TravelTimeRow` | `features/travel/board/` | 기존 이동시간 행. **`LegRow` 이름은 구간 편집기가 가져간다** |
 

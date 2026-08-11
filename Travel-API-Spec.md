@@ -223,7 +223,7 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
                  "cityName": "오사카", "cityPlaceRef": "ChIJ…" },    // (v2.1) 도시 판정용
       "outOfBaseCity": true,                         // (v2.1) 그날 기준 도시와 다름 → "· 오사카" 경고색
       "notifyEnabled": true, "departureNotifyEnabled": false,
-      "canDepartureNotify": true,                    // (v2.1) 도시 간 이동이면 false → 출발 알림 비활성
+      "canDepartureNotify": true,                    // (v2.1) 직전 장소 있는 일정이 있고 도시를 안 넘을 때만 true
       "hasLog": false, "sortOrder": 0 },
     { "id": 92, "title": "기념품 사기", "startTime": null, "place": null,
       "notifyEnabled": false, "departureNotifyEnabled": false,
@@ -231,10 +231,9 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
   ],
   "travelTimes": [                                   // (v2.1) 구 legs[] — 이름만 바뀐다
     { "fromActivityId": 91, "toActivityId": 93, "mode": "WALK",
-      "durationMinutes": 12, "distanceM": 900, "fallback": false },
-    { "fromActivityId": 93, "toActivityId": 94, "mode": "CITY_MOVE",   // (v2.1) 도시 경계
-      "durationMinutes": null, "distanceM": null, "fallback": false,
-      "fromCityName": "오사카", "toCityName": "교토" }
+      "durationMinutes": 12, "distanceM": 900, "fallback": false, "crossCity": false },
+    { "fromActivityId": 93, "toActivityId": 94, "mode": null,          // (v2.1) 도시 경계
+      "durationMinutes": null, "distanceM": 42800, "fallback": false, "crossCity": true }
   ],
   "stayMove": {                                      // (v2.1) 리스트 맨 아래 숙소 이동
     "stayId": 77, "sameCity": true, "mode": "WALK", "durationMinutes": 8
@@ -243,11 +242,17 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
 ```
 
 **v2.1 추가 규칙**
-- `travelTimes[].mode = "CITY_MOVE"`이면 **소요시간을 계산하지 않는다.** FE는 `도시 이동`으로 그리고 탭 시 이동수단 시트 없이 곧바로 딥링크한다(v2.1 §3.4).
+- `travelTimes[].crossCity = true`이면 **소요시간을 계산하지 않는다** — Routes를 부르지도 않는다. `mode`·`durationMinutes`가 `null`이고, FE는 `도시 이동`으로 그리고 탭 시 이동수단 시트 없이 곧바로 딥링크한다(v2.1 §3.4).
+  - `distanceM`은 직선거리가 그대로 들어 있지만 **화면에 쓰지 않는다.** 오사카→도쿄에 `약 400km`는 계획에 쓸 수 없는 숫자다.
+  - 출발·도착 도시명이 필요하면 `activities[].place.cityName`을 쓴다. 같은 값을 이동 행에 다시 싣지 않는다.
+  - **`mode`에 `CITY_MOVE` 같은 값을 넣지 않는다.** `TravelMode`는 `GET /travel-time?mode=`의 입력이자 Routes 요청 값이라, 계산하지 않는 상태를 그 enum에 넣으면 *"대중교통 경로를 계산해 달라"* 는 뜻 없는 요청이 타입상 유효해진다. **"무슨 수단인가"와 "계산했는가"는 다른 축**이라 필드를 나눈다(`fallback`도 같은 이유로 별도 필드다).
 - 도시 일치 판정은 `place.cityPlaceRef` 비교로만 한다. **좌표 거리로 추측하지 않는다.**
-  - **식별자가 둘 다 있고 서로 다를 때만** `outOfBaseCity = true`다. 한쪽이라도 모르면 판정하지 않는다 — 모르는 것을 "다르다"로 답하면 멀쩡한 일정에 경고가 붙는다.
+  - **식별자가 둘 다 있고 서로 다를 때만** `outOfBaseCity = true`·`crossCity = true`다. 한쪽이라도 모르면 판정하지 않는다 — 모르는 것을 "다르다"로 답하면 멀쩡한 일정에 경고가 붙고, 멀쩡한 이동에서 시간이 사라진다.
   - 그래서 **직접 입력한 도시(구글 id 없음)를 기준 도시로 쓰는 여행에서는 이 표시가 뜨지 않는다.** 검색으로 고른 도시라야 비교할 값이 생긴다.
-- `stayMove.sameCity = false`면 `mode`·`durationMinutes`는 `null`이고 FE는 `숙소로 이동`으로만 표시한다.
+- `canDepartureNotify`는 **직전에 장소 있는 일정이 있고**(어디서 출발하는지 알아야 언제 나설지 정한다) **그 사이가 도시를 넘지 않을 때만** `true`다. 보관함 일정은 날짜가 없어 항상 `false`다.
+  - 상세(`GET /activities/{id}`)·저장 응답도 **같은 판정**을 채운다 — 스위치가 있는 화면이 상세라, 목록과 답이 갈리면 못 켜는 스위치를 켤 수 있는 것처럼 보여준다.
+  - `fallback`(Routes 일시 실패) 구간은 `true`로 둔다. 스위치는 저장되는 설정이라 잠깐의 외부 장애로 끄면 사용자가 꺼 둔 것과 구분되지 않는다.
+- `stayMove.sameCity`는 **그날 마지막 일정과 숙소를** 견준 값이다 — 기준 도시가 아니라 이 이동의 양 끝을 본다. 기준 도시로 견주면 닛코 당일치기 날(기준 도시 도쿄) 닛코→도쿄 숙소 이동이 "같은 도시"가 되어 계산되어 버린다. `false`면 `mode`·`durationMinutes`는 `null`이고 FE는 `숙소로 이동`으로만 표시한다.
 - `days[]`는 여행 전체를 항상 내려준다(날짜 탭이 전부 필요). 날씨 캐시는 **도시 단위 6시간** — 같은 도시 날짜는 한 번만 조회한다.
 - `trip.timezone`은 **없어졌다.** 화면이 쓰던 자리는 `days[i].baseCity.timezone`으로 옮긴다.
 
