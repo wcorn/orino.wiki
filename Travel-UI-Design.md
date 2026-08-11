@@ -221,7 +221,9 @@
 
 > **구현은 Google Maps JS다** — [D-17](Travel-Open-Items). Places 데이터를 비구글 지도에 표시하는 것은 약관 위반(§No Use With Non-Google Maps)이라 leaflet·OSM·CARTO 타일을 쓰지 않는다. 아래 leaflet/OSM 서술은 v2.0 초안의 잔재이며 **실제 구현(`features/travel/map/googleMaps.ts`)이 정본**이다. 일상기록 `FlowMap`은 leaflet 그대로 둔다(구글 데이터를 쓰지 않으므로).
 
-**(v2.1) `이 날짜` / `전체` 토글** — 헤더 우측 `flex gap-0.5 rounded-lg bg-muted p-[3px]` 세그먼트. **기본값 `이 날짜`**, 상태는 URL `?mode=day|all`이 소유한다.
+**(v2.1) `이 날짜` / `전체` 토글** — 헤더 우측 `flex gap-0.5 rounded-lg bg-muted p-[3px]` 세그먼트. **기본값 `이 날짜`**, 상태는 URL `?mode=day|all`이 소유한다. ✅ 구현 완료(#1144)
+- **모드를 바꿔도 보던 날짜(`?day=`)는 그대로 둔다** — `이 날짜`로 돌아왔을 때 그 날짜여야 한다
+- `전체`를 보지 않는 동안에는 `/city-legs`를 부르지 않는다
 
 | 모드 | 내용 | 카드 |
 |---|---|---|
@@ -229,6 +231,10 @@
 | `전체` | **구간 순서로 도시를 연결.** 마커는 **도시당 1개**(같은 도시가 여러 구간이면 **첫 방문 구간 번호**) | `3일 · 구간 1` / 도시명 / `10.24 – 10.26 · Asia/Tokyo` + `첫날 열기` |
 
 `전체` 모드는 지도 아래 **구간 리스트**(`① 오사카 3일 · 10.24–10.26`)를 함께 그린다. 행을 탭하면 그 구간 **첫날 보드**로 간다.
+
+> **리스트는 마커처럼 접지 않는다.** 마커는 도시당 하나지만 구간 리스트는 구간마다 한 줄이다 — 도쿄 → 닛코 → 도쿄면 점은 둘, 줄은 셋이다. 며칠씩 어디에 머무는지는 구간별 사실이라 접으면 사라진다.
+>
+> **연결선도 구간 순서 그대로다.** 마커를 따라 이으면 닛코에 갔다 온 자취가 선에서 사라진다.
 
 > **겹치는 마커**(오사카·교토처럼 가까운 도시)는 전국 줌에서 뭉친다. **좌표를 조작해 벌리지 않는다** — 클러스터링이나 줌으로 푼다. 프로토타입이 살짝 벌려 놓은 것은 그림이라서 가능한 것이다.
 
@@ -242,7 +248,8 @@
 - 자동 줌: `fitBounds`, 여백 10%
 - 마커 탭 → 하단 카드: `rounded-xl border bg-card px-3.5 py-3 flex items-center gap-3` — 번호 뱃지 + (시각 `text-xs tabular-nums muted` / 제목 `text-[15px] font-medium` / 주소 `text-xs muted`) + `Button variant=outline size=sm` "일정 열기"
 - 오프라인: `EmptyState` + `WifiOff` 24 + "오프라인에서는 지도를 볼 수 없어요." + `Button variant=outline`(List) "리스트로 전환"
-- 표시 범위는 **선택한 날짜만**. 타일 attribution `© OpenStreetMap` **필수**(우하단 `text-[10px]`)
+- `이 날짜`의 표시 범위는 **선택한 날짜만**
+- **타일 attribution을 우리가 그리지 않는다.** 구글 지도 SDK가 자기 표기를 직접 넣는다 — `© OpenStreetMap`을 붙이라던 서술은 leaflet/OSM을 전제한 v2.0 초안의 잔재이고, D-17 이후로는 **틀린 지시**다(쓰지도 않는 타일의 출처를 표기하게 된다). 지도 없이 Places 데이터만 나열하는 화면(S-06)에만 `GoogleAttribution`을 직접 붙인다
 
 ### 2.7 S-06 장소 검색 (`/travel/trips/:id/places`)
 

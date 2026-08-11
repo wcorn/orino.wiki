@@ -75,6 +75,7 @@
 
 ### D-17. 여행 지도는 **Google Maps**를 쓴다 (일상기록은 leaflet 유지)
 - **결정**: `TripDayMap`(S-05)·`PlacePreviewMap`(S-07)을 leaflet/OSM에서 Maps JavaScript API로 교체한다. 일상기록 지도는 그대로 leaflet.
+  - **비고**: `TripDayMap`은 #1144에서 `TripMap`으로 일반화됐다 — `이 날짜`(일정)와 `전체`(도시)가 같은 지도를 쓴다. 다른 것은 무엇을 점으로 찍느냐뿐이고, SDK 수명주기·정리·불러오기 실패 처리를 두 벌 두지 않는다.
 - **근거**: [ToS](https://cloud.google.com/maps-platform/terms)의 "No Use With Non-Google Maps"가 금지하는 것은 비구글 지도 **"위에(on)"**가 아니라 **"with or near"**다. 일정 상세는 주소·영업시간·전화(Places)가, 지도 화면은 이동시간(Routes)이 지도 옆에 있어 **배치를 떼어놓는 것으로는 풀리지 않는다.** Routes도 같은 조항이라 한 번에 정리된다.
 - 비용은 문제가 아니다 — [Dynamic Maps는 월 10,000회 무료](https://developers.google.com/maps/billing-and-pricing/pricing), 1인 앱은 월 수백 회라 $0이다.
 - 일상기록 지도는 **Nominatim(OSM) 데이터**라 이 제약과 무관하다.
