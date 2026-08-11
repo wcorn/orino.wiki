@@ -366,8 +366,8 @@
 | Toaster 실행취소 확장 | `components/Toaster.tsx`, `shared/lib/toast.ts` | 액션 버튼 + 5초 타이머 지원. ✅ 구현 완료 |
 | **(v2.1)** `LegEditor` / `LegRow` / `LegSumBar` | `features/travel/trip/` | S-03 구간 입력 |
 | **(v2.1)** `BaseCitySheet` | `features/travel/board/` | 날짜 탭 롱프레스 → 기준 도시 변경 |
-| **(v2.1)** `StayBadge` / `StaySheet` / `StayForm` | `features/travel/stay/` | 숙소 배지·상세 시트·입력 |
-| **(v2.1)** `StayMoveRow` | `features/travel/board/` | 숙소 이동 행 |
+| **(v2.1)** `StayBadge` / `StaySheet` / `StayFormSheet` | `features/travel/stay/` | 숙소 배지·상세 시트·입력. ✅ 구현 완료(#1143) — **무엇을 보여줄지는 배지가 정하지 않는다.** 위는 체크아웃 우선, 아래는 위와 다를 때만이라는 우선순위는 날짜를 아는 쪽의 판단이라 `lib/stayBadge.ts`가 갖는다 |
+| **(v2.1)** `StayMoveRow` | `features/travel/board/` | 숙소 이동 행. ✅ 구현 완료(#1143) — **탭할 것이 없다.** 목적지는 배지가 열어 주므로 여기서 또 시트를 열면 같은 숙소로 가는 문이 두 개가 된다 |
 | ~~**(v2.1)** `CityMoveRow`~~ | — | **만들지 않았다(#1142).** `도시 이동`은 별도 행이 아니라 `TravelTimeRow`가 `crossCity`로 가르는 **한 갈래**다 — 같은 자리·같은 크기·같은 오프라인 규칙을 쓰는데 껍데기를 두 벌 두면 한쪽만 고쳐지는 날이 온다 |
 | **(v2.1)** `SearchCityChip` | `features/travel/places/` | S-06 기준 도시 칩 |
 | **(v2.1 재명명)** `LegRow` → `TravelTimeRow` | `features/travel/board/` | 기존 이동시간 행. **`LegRow` 이름은 구간 편집기가 가져간다** |
@@ -451,15 +451,23 @@
 
 ### 9.6 숙소 상세 시트 (신규)
 
-`bottom-sheet` 공유. 보드의 숙소 배지 탭으로 연다.
+`bottom-sheet` 공유. 보드의 숙소 배지 탭으로 연다. ✅ 구현 완료(#1143)
 
-- 상단: 이름 + `Hotel` 17 / 주소 / 우측 도시 `Badge secondary`
+- 상단: 이름 + `Hotel` 17
 - 체크인·체크아웃 박스 2개 — `flex-1 rounded-lg border px-3 py-2.5`, 내용 `10.27 16:00`
-- `1박 · 4일차 밤을 여기서 보내요` (`text-xs muted`)
+  - **시각이 없으면 날짜만 쓴다.** 없는 시각을 `00:00`으로 채우면 사용자가 그 시각에 맞춰 움직인다
+- `N박` (시트 부제)
 - 메모 `rounded-lg bg-muted` + `StickyNote` · 예약 URL 링크 + `Link` 13
-- 버튼: `구글 지도에서 길찾기` · **`일정으로 추가`**(체크인/아웃을 일정으로 — **자동 생성하지 않는다**)
+- 버튼: **`일정으로 추가`**(체크인/아웃을 일정으로 — **자동 생성하지 않는다**)
 - 하단: 닫기 / 수정 / 삭제
   - 삭제는 `ConfirmDialog` **destructive** — "이 숙소가 붙어 있던 날짜에서 모두 사라집니다."
+  - `일정으로 추가`로 만든 일정은 **숙소를 지워도 남는다** — 만든 뒤로는 숙소와 무관한 보통 일정이다
+
+> **주소 · 도시 `Badge` · `구글 지도에서 길찾기`는 아직 없다(#1143).** 셋 다 숙소에 붙은 장소가
+> 있어야 나오는데, **숙소에 장소를 붙일 방법이 없다.** `StayRequest`는 내부 `placeId`만 받고,
+> 일정(`ActivityWriteRequest.googlePlaceId`)처럼 검색 결과를 그대로 넘겨 서버가 upsert하는 길이
+> 없다. 같은 이유로 `stayMove`의 소요 시간도 계산되지 않는다(좌표가 없다).
+> 후속 이슈에서 `StayRequest`에 `googlePlaceId`를 더하고 폼에 장소 검색을 붙인다.
 
 ### 9.7 URL이 소유하는 상태
 

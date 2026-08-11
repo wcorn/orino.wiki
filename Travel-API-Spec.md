@@ -427,6 +427,10 @@ DELETE /api/travel/stays/{stayId}
 DELETE는 ConfirmDialog(destructive) 대상 — "이 숙소가 붙어 있던 날짜에서 모두 사라집니다."
 
 > **체크인·체크아웃 일정을 자동 생성하지 않는다.** 숙소 시트의 `일정으로 추가`를 눌렀을 때만 `POST /trips/{id}/activities`로 만든다. 자동 생성하면 지워도 되살아나는 일정이 된다.
+> 만든 뒤로는 숙소와 아무 관계가 없는 보통 일정이라 **숙소를 지워도 남는다**(DELETE는 숙소 행만 지운다).
+
+> **`placeId`를 채울 길이 아직 없다(#1143 기준).** `StayRequest`는 내부 `placeId`만 받는데, 그 id를 얻으려면 장소가 이미 담겨 있어야 한다. 일정은 `ActivityWriteRequest.googlePlaceId`로 검색 결과를 그대로 넘겨 서버가 upsert하지만 숙소에는 그 경로가 없다.
+> 그래서 앱에서 만든 숙소는 좌표·도시가 없고, **`stayMove`의 소요 시간과 도시 경계 판정이 성립하지 않는다**(§3.4의 "모르면 같은 도시"로 떨어진다). 후속으로 `StayRequest`에 `googlePlaceId`를 더한다.
 
 ---
 
