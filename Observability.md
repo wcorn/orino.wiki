@@ -29,6 +29,8 @@ orino 플랫폼의 로그·메트릭·트레이스(Three Pillars)와 에러 트�
 
 배포는 모두 GitOps([Infra-Architecture](Infra-Architecture) §3) 기반. 각 컴포넌트는 `infra/argocd/applications/{name}-app.yaml`로 Application 등록.
 
+> 💰 이 컴포넌트들은 대부분 주기적으로 S3를 두드린다. 어느 설정이 얼마 주기로 도는지는 [주기 루프 인벤토리](Periodic-Loops)에 정리되어 있다. **차트 values에 안 적힌 기본값이 절반이므로 새 컴포넌트를 붙일 때 반드시 확인한다** — [ELOG-027](ELOG-027-s3-polling-loops-loki-retention)이 그래서 5개월 늦게 발견됐다.
+
 ## 3. 로그 파이프라인
 
 ```
