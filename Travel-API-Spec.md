@@ -42,7 +42,7 @@
 | 일정 | PUT | `/api/travel/activities/{activityId}` | 1 |
 | 일정 | DELETE | `/api/travel/activities/{activityId}` | 1 |
 | 일정 | PUT | `/api/travel/trips/{tripId}/activities/order` | 1 |
-| 장소 | GET | `/api/travel/places/search?q=&tripId=` | 2 |
+| 장소 | GET | `/api/travel/places/search?q=&tripId=&city=` | 2 (`city`는 **v2.1-3**) |
 | 장소 | GET | `/api/travel/places/cities?q=` | 2 |
 | 장소 | GET | `/api/travel/places/{placeId}` | 2 |
 | 장소 | POST | `/api/travel/places` | 2 |
@@ -451,8 +451,12 @@ S-03 **구간 도시 선택**(v2.0에서는 목적지 검색). 도시 단위 결
 - **v2.1**: 여기서 고른 장소는 `place_kind = CITY`로 저장되고, 그 행만 `trip_day.base_place_id`가 될 수 있다.
 - 행정구역 타입 필터 범위는 [D-24](Travel-Open-Items) 참조 — `locality` 우선, 없으면 `administrative_area_level_1|2`.
 
-### GET `/api/travel/places/search?q=&tripId=`
-S-06. 결과 20개(§S-06). 검색은 `tripId`의 목적지 좌표를 중심으로 편향시킨다(§1.5 "목적지 주변 우선").
+### GET `/api/travel/places/search?q=&tripId=&city=`
+S-06. 결과 20개(§S-06). 검색은 도시 좌표를 중심으로 편향시킨다(§1.5 "목적지 주변 우선").
+
+**(v2.1) `city`는 기준 도시 칩이 고른 도시의 내부 `placeId`다.** 주면 그 도시로 편향하고, 없으면 **첫날 기준 도시**로 떨어진다 — 다구간 여행에서 그 폴백은 곧 "오사카 좌표로 교토 가게를 찾는" 상태라, 화면은 언제나 `city`를 실어 보낸다.
+- 없는 장소·남의 장소면 404 `TRAVEL-ERR-008`, 도시가 아닌 장소(가게)면 400 `TRAVEL-ERR-016`. **조용히 첫날 도시로 떨어뜨리지 않는다** — 화면이 "교토"라고 말하면서 오사카 결과를 주는 것이 없애려는 그 상태다.
+- 편향 좌표가 캐시 키에 들어간다. 도시를 바꾸면 자연히 다른 검색이다.
 
 ```jsonc
 // Response.data
@@ -466,6 +470,11 @@ S-06. 결과 20개(§S-06). 검색은 `tripId`의 목적지 좌표를 중심으�
 ```
 - 검색 결과 캐시 1시간, 장소 상세·사진 캐시 30일(§4.7).
 - `담기`를 누르면 FE가 이 장소를 `POST /activities`에 `googlePlaceId`로 실어 보내고, 서버가 `travel_place`에 upsert 후 `place_id`로 연결한다.
+- **(v2.1) 이때 `cityPlaceId`(기준 도시 칩의 도시)를 함께 보낸다.** 서버가 그 도시의 `city_place_ref`를 장소에 저장한다 — 이 값이 없으면 보관함 도시 그룹(§S-04)도 도시 이탈 표시(`outOfBaseCity`)도 성립하지 않고 `도시 없음`으로 떨어진다.
+  - 구글 상세 응답은 도시 **이름**만 주고 도시의 장소 id는 주지 않는다. 어느 도시에서 찾았는지는 화면만 아는 정보라 요청에 실어야 한다. 좌표 거리로 되짚지 않는 이유는 D-23이다.
+  - **도시 이름은 구글 것을 쓰고 식별자만 칩에서 온다.** 이름은 상세 응답 쪽이 정확하다.
+  - **이미 담긴 장소의 도시는 덮지 않는다.** 나중에 다른 칩으로 같은 장소를 다시 담았다고 처음 알던 도시가 바뀌면, 그 장소가 붙은 다른 날짜의 판정까지 조용히 흔들린다.
+  - 기준 도시가 **직접 입력한 도시**(구글 id 없음)면 붙일 식별자가 없어 그대로 비운다.
 
 ### GET `/api/travel/places/{placeId}`
 장소 상세(영업시간·전화번호). `details_refreshed_at`이 30일 지났으면 갱신 후 응답.
