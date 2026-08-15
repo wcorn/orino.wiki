@@ -202,12 +202,19 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
         "lat": 35.0116, "lng": 135.7681
       },
       "cityChanged": true,                           // (v2.1) 직전 날짜와 도시가 다름 → 탭 왼쪽 구분선
+      "arrivingFrom": {                              // (D-25) 그날 떠나온 도시 — 이동일에만
+        "placeId": 21, "name": "오사카", "timezone": "Asia/Tokyo", "currency": "JPY",
+        "countryCode": "JP", "cityPlaceRef": "ChIJ_osaka", "lat": 34.6937, "lng": 135.5023
+      },
       "legIndex": 2,                                 // (v2.1) 이 날짜가 속한 구간 번호
       "cityMemo": "체크아웃 후 교토역 코인로커에 짐 보관",
       "stayTonight": { "stayId": 77, "name": "교토 게스트하우스", "sameCity": true,
                        "checkInTime": "15:00", "isCheckInDay": true },
       "stayCheckout": { "stayId": 76, "name": "도톤보리 호텔", "checkOutTime": "11:00" },
-      "weather": { "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 } },
+      "weather": { "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 },
+      "arrivingFromWeather": {                       // (D-25) 떠나온 도시의 그날 날씨 — 이동일에만
+        "cityName": "오사카", "icon": "RAIN", "tempMax": 18, "tempMin": 11,
+        "precipProbability": 70 } },
     { "dayId": 502, "dayIndex": 5, "date": "2026-10-28", "weekday": "수", "activityCount": 3,
       "baseCity": { "placeId": 23, "name": "나고야", "timezone": "Asia/Tokyo", "currency": "JPY",
                     "countryCode": "JP", "cityPlaceRef": "ChIJ_nagoya",
@@ -221,7 +228,7 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
     { "id": 91, "title": "숙소 체크아웃", "startTime": "09:00",
       "place": { "id": 12, "name": "도톤보리 호텔", "address": "…", "lat": 34.6, "lng": 135.5,
                  "cityName": "오사카", "cityPlaceRef": "ChIJ…" },    // (v2.1) 도시 판정용
-      "outOfBaseCity": true,                         // (v2.1) 그날 기준 도시와 다름 → "· 오사카" 경고색
+      "outOfBaseCity": true,                         // (v2.1) 그날 있어도 되는 어느 도시에도 안 속함 → "· 오사카" 경고색
       "notifyEnabled": true, "departureNotifyEnabled": false,
       "canDepartureNotify": true,                    // (v2.1) 직전 장소 있는 일정이 있고 도시를 안 넘을 때만 true
       "hasLog": false, "sortOrder": 0 },
@@ -248,6 +255,7 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
   - **`mode`에 `CITY_MOVE` 같은 값을 넣지 않는다.** `TravelMode`는 `GET /travel-time?mode=`의 입력이자 Routes 요청 값이라, 계산하지 않는 상태를 그 enum에 넣으면 *"대중교통 경로를 계산해 달라"* 는 뜻 없는 요청이 타입상 유효해진다. **"무슨 수단인가"와 "계산했는가"는 다른 축**이라 필드를 나눈다(`fallback`도 같은 이유로 별도 필드다).
 - 도시 일치 판정은 `place.cityPlaceRef` 비교로만 한다. **좌표 거리로 추측하지 않는다.**
   - **식별자가 둘 다 있고 서로 다를 때만** `outOfBaseCity = true`·`crossCity = true`다. 한쪽이라도 모르면 판정하지 않는다 — 모르는 것을 "다르다"로 답하면 멀쩡한 일정에 경고가 붙고, 멀쩡한 이동에서 시간이 사라진다.
+  - **이동일(`cityChanged = true`)은 견주는 대상이 둘이다**(D-25) — `baseCity`와 `arrivingFrom` 어디에도 안 속할 때만 `outOfBaseCity`가 선다. 10.28 오전의 오사카 일정은 잘못 담은 것이 아니다.
   - 그래서 **직접 입력한 도시(구글 id 없음)를 기준 도시로 쓰는 여행에서는 이 표시가 뜨지 않는다.** 검색으로 고른 도시라야 비교할 값이 생긴다.
 - `canDepartureNotify`는 **직전에 장소 있는 일정이 있고**(어디서 출발하는지 알아야 언제 나설지 정한다) **그 사이가 도시를 넘지 않을 때만** `true`다. 보관함 일정은 날짜가 없어 항상 `false`다.
   - 상세(`GET /activities/{id}`)·저장 응답도 **같은 판정**을 채운다 — 스위치가 있는 화면이 상세라, 목록과 답이 갈리면 못 켜는 스위치를 켤 수 있는 것처럼 보여준다.
@@ -352,8 +360,13 @@ GET /api/travel/trips/12/travel-time?from=91&to=93&mode=WALK
     "cityChanged": true, "cityMemo": null,
     "baseCity": { "placeId": 22, "name": "교토", "timezone": "Asia/Tokyo",
                   "currency": "JPY", "countryCode": "JP", "cityPlaceRef": "ChIJ_kyoto",
-                  "lat": 35.0116, "lng": 135.7681 } } ]
+                  "lat": 35.0116, "lng": 135.7681 },
+    "arrivingFrom": { "placeId": 21, "name": "오사카", "timezone": "Asia/Tokyo",
+                      "currency": "JPY", "countryCode": "JP", "cityPlaceRef": "ChIJ_osaka",
+                      "lat": 34.6937, "lng": 135.5023 } } ]
 ```
+
+- `arrivingFrom`은 **도시가 바뀌는 날에만** 있다(D-25) — 구간 편집기가 구간 카드 사이에 `10.27 오사카 → 교토` 이동 줄을 그린다. `cityChanged`가 `true`인 날과 정확히 같은 집합이다.
 
 ### PUT `/api/travel/days/{dayId}`
 **기준 도시 변경 / 도시 메모.** 날짜 탭 롱프레스 시트가 부른다.
@@ -537,7 +550,12 @@ Open-Meteo 프록시. ~~여행 좌표~~ → **v2.1: 날짜별 기준 도시 좌�
   "fetchedAt": "2026-08-10T09:00:00Z",
   "daily": [
     { "date": "2026-10-24", "cityName": "오사카",
-      "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 }
+      "icon": "CLEAR", "tempMax": 15, "tempMin": 8, "precipProbability": 20 },
+    // 도시가 바뀌는 날은 줄이 둘 — 떠나온 도시가 먼저다 (D-25)
+    { "date": "2026-10-28", "cityName": "오사카",
+      "icon": "RAIN", "tempMax": 18, "tempMin": 11, "precipProbability": 70 },
+    { "date": "2026-10-28", "cityName": "교토",
+      "icon": "CLOUD", "tempMax": 16, "tempMin": 9, "precipProbability": 30 }
   ],
   "hourly": {                                        // 선택 날짜 시간대별
     "2026-10-24": [ { "time": "09:00", "icon": "CLEAR", "temp": 14 } ]
@@ -548,6 +566,8 @@ Open-Meteo 프록시. ~~여행 좌표~~ → **v2.1: 날짜별 기준 도시 좌�
 - **호출량 주의**: 도시 수만큼 호출이 는다. 도시 단위 캐시는 선택이 아니라 필수다([ELOG-023](ELOG-023-travel-external-api-call-cost)).
 - 서버가 **도시별로 묶어 한 번씩** 부르고 날짜에 다시 펼쳐 내린다. 날짜 수만큼 부르지 않는다.
 - 예보 범위 밖 날짜는 `daily`에서 **생략**한다(FE가 "예보 범위 밖" 처리).
+- **`daily`는 날짜당 한 줄이 아니다.** 도시가 바뀌는 날은 `(날짜, 도시)` 두 줄이 오고 **떠나온 도시가 앞**이다(D-25) — 그날 오전은 아직 그 도시에 있다. 화면이 `date`로 묶거나 중복 제거하면 한쪽이 사라진다.
+  - `hourly`는 그대로 **날짜당 하나**이고 그날 기준 도시(도착한 쪽) 것이다. 하루에 시계가 둘일 수는 없다.
 - `daily[].cityName`은 **값과 함께 다닌다** — 날짜마다 다른 도시의 예보라, 화면이 날짜만 보고 짐작하면 도쿄 예보에 `교토`를 붙이게 된다.
   - 초안에 있던 `cityPlaceRef`는 **넣지 않았다**(#1169). 이 화면은 도시를 *표시*할 뿐 *일치 판정*을 하지 않아 쓸 곳이 없다 — 판정이 필요해지면 그때 더한다.
 - `icon`은 enum(`CLEAR`·`CLOUD`·`RAIN`·`SNOW`)으로 정규화해서 내린다. lucide 매핑은 FE. **강수확률 60% 이상 강조(§1.8)는 FE 규칙**이다.
