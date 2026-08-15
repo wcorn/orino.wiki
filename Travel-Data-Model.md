@@ -22,6 +22,7 @@ trip 1 ──< trip_activity ──? travel_place        (activity.place_id, NUL
  └──< push_notification >── push_subscription (발송 시점 조인, FK 아님)
 
 trip.destination_place_id ──? travel_place       (목적지 도시) — v2.1에서 삭제
+travel_move ── travel_place ×2                   (#1208) from/to, 멤버+장소 쌍이 유니크
 travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(같은 장소를 두 번 저장하지 않는다)
 구간(Leg)은 테이블이 아니다 — 연속된 같은 base_place_id 날짜를 묶어 파생한다
 ```
@@ -33,6 +34,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `trip_stay` | **(v2.1)** 숙소 1건. 기준 도시와 무관하게 체크인~체크아웃 날짜에 붙는다 |
 | `trip_activity` | 일정 1건. `activity_date IS NULL` = **미배정 보관함** |
 | `travel_place` | 장소 캐시. 여행을 넘어 멤버 단위로 재사용 |
+| `travel_move` | (#1208) 두 장소 사이 이동 — 수단·소요시간·편명·예매 링크. 여행을 넘어 재사용 |
 | `trip_activity_log` | 일정당 최대 1건의 사후 기록(평점·메모) |
 | `trip_activity_photo` | 기록 사진 0~10장 (MinIO key) |
 | `push_subscription` | 브라우저 푸시 구독. **여행 전용 아님 — 공용** |
@@ -263,6 +265,30 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 - **기준 도시와 무관하다.** 닛코 당일치기 날의 기준 도시는 닛코지만 자는 곳은 도쿄일 수 있다.
 - 여행 기간을 줄이면 걸쳐 있던 숙소의 `check_out_date`를 새 종료일로 당긴다. 그 결과 `in >= out`이 되면 숙소를 삭제한다.
 
+### 2.10 travel_move **(#1208 신규)**
+
+두 장소 사이를 **어떻게 이동하는가**. 사용자가 직접 적는다 — 앱이 계산하지 않는다.
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | BIGINT | PK, AI | |
+| member_id | BIGINT | NOT NULL | 장소가 이미 멤버별이지만 유니크 키를 멤버로 닫기 위해 둔다 |
+| from_place_id | BIGINT | FK→travel_place(id), NOT NULL, **ON DELETE CASCADE** | |
+| to_place_id | BIGINT | FK→travel_place(id), NOT NULL, **ON DELETE CASCADE** | 장소가 지워지면 그 장소를 잇던 이동도 의미가 없다 |
+| mode | VARCHAR(20) | NOT NULL | `WALK` `BIKE` `BUS` `CAR` `SUBWAY` `TRAIN` `FLIGHT` `FERRY` `OTHER` |
+| name | VARCHAR(100) | NULL | 실제로 타는 것 — `나리타 익스프레스 3호` · `피치 MM8` |
+| duration_minutes | INT | NULL | **NULL 허용** — 수단을 먼저 정하고 시간은 나중에 확인하는 것이 실제 순서다 |
+| url | VARCHAR(500) | NULL | 예매·확인 링크 |
+| memo | VARCHAR(500) | NULL | 좌석·플랫폼·예약번호 |
+| created_at / updated_at | DATETIME(6) | NOT NULL | |
+
+유니크: `uk_move_member_places (member_id, from_place_id, to_place_id)`
+
+- **여행이 아니라 장소 쌍에 붙는다.** 일정 쌍에 붙이면 드래그로 순서를 바꾸는 순간 값이 거짓이 되거나 사라진다. 장소 쌍이면 순서를 바꿔도 살아 있고, 같은 두 장소를 다시 이으면 **다른 날·다른 여행에서도** 그대로 뜬다.
+- **방향을 유지한다.** A→B와 B→A는 다른 행이다 — 편도 항공과 일방통행이 실제로 다르고, 돌아오는 길이 같으리라고 앱이 단정할 근거가 없다.
+- **`mode`에 나라 고유명을 넣지 않는다.** `신칸센`을 값으로 박으면 일본 밖에서 쓸 수 없고, 다음엔 `TGV`·`KTX` 요청이 이어진다. 분류는 범용으로 두고 구체적인 이름은 `name`으로 내린다. `OTHER`가 있어 케이블카·툭툭도 적을 자리가 있다.
+- 숙소로 가는 이동도 **같은 테이블**이다 — 도착지가 숙소의 `place_id`일 뿐이다.
+
 ---
 
 ## 3. 파생 규칙 (저장하지 않는 값)
@@ -275,7 +301,7 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | **구간(Leg)** | 연속된 같은 `trip_day.base_place_id` 묶음 | BE `LegDeriver` · FE `lib/legs.ts` |
 | **오늘 밤 숙소 / 체크아웃 숙소** | `stayTonight` / `stayCheckout` (§2.9) | BE · FE `lib/stayForDay.ts` |
 | **대표 국가** | 날짜들의 기준 도시 `country_code` 집합 | BE |
-| 이동시간 | 도시 일치 판정 → Haversine → 모드 판정 → Routes 캐시 | BE, 보드 응답에 포함 |
+| ~~이동시간~~ | **파생이 아니다**(#1208) — `travel_move`에 사용자가 적은 값을 읽는다 | BE, 보드 응답에 포함 |
 | 오프라인 저장 용량 | Cache Storage / IndexedDB 실측(`navigator.storage.estimate()`) | FE (S-09) |
 
 > 런타임 캐시 이름(`travel-api`)은 `shared/lib/cacheNames.ts` 한 곳에 둔다. 서비스워커와 설정 화면이 각자 문자열을 들면 한쪽만 고쳤을 때 **화면은 "저장된 것 없음"이라 하고 캐시는 계속 쌓인다**.
@@ -291,6 +317,7 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | `051-create-trip-activity-photo.yaml` | 4 | `trip_activity_photo` |
 | `052-drop-travel-place-photo-columns.yaml` | — | 장소 사진 컬럼 제거 (D-16, #1117) |
 | **`053-travel-multi-city.yaml`** | **v2.1-1** | **아래 순서를 한 파일에 담는다** |
+| `054-create-travel-move.yaml` | — | `travel_move` (#1208). **백필 없음** — 자동 계산값은 Redis 캐시였고 캐시는 진실이 아니다. 배포 직후 모든 구간이 빈 상태로 시작한다 |
 
 ### 4.1 `053` 안의 순서 (v2.1)
 

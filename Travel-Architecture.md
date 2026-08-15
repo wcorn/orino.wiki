@@ -18,16 +18,15 @@
   ├─ Trip / Activity / Log CRUD (RDB)                             │
   ├─ 외부 프록시 + Redis 캐시                                      │
   │    ├─ Google Places (New)  검색·상세·사진                      │
-  │    ├─ Google Routes        도보·자동차 소요시간                 │
   │    ├─ Open-Meteo           일자별·시간대별 예보                 │
   │    └─ ECB                  환율                                │
   ├─ presigned URL 발급 (AWS SDK v2 S3Presigner) ──────────────────┤
   └─ 알림: 예약 테이블 + @Scheduled 폴링 → Web Push(VAPID)          │
         │                                                          ▼
-[MySQL] trip · trip_activity · travel_place ·                [MinIO note-images 버킷]
+[MySQL] trip · trip_activity · travel_place · travel_move ·  [MinIO note-images 버킷]
         trip_activity_log · trip_activity_photo ·             travel/ prefix
         push_subscription · push_notification                (img.orino.dev 공개 read)
-[Redis] places · routes · weather · fx 캐시
+[Redis] places · weather · fx 캐시   (routes 캐시는 #1208에서 사라졌다)
 ```
 
 ## 2. 워크스페이스 분리
@@ -73,7 +72,7 @@ URL이 소유하는 상태: **선택 날짜(`?day=`) · 보드/지도 모드(경
 | 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.planner.travel` | `Trip`, `TripActivity`, `TravelPlace`, `TripActivityLog`, `TripActivityPhoto` + Repository |
 | 알림 엔티티 | `ds.project.orino.domain.planner.push` | `PushSubscription`, `PushNotification` (**여행 전용 아님 — 공용 설계**) |
 | 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.travel` | Controller · Service · DTO (`trip` / `activity` / `place` / `log` / `tool` 하위 패키지) |
-| 외부 클라이언트 | `ds.project.orino.planner.travel.client` | `GooglePlacesClient`, `GoogleRoutesClient`, `OpenMeteoClient`, `EcbFxClient` — 전부 `RestClient` |
+| 외부 클라이언트 | `ds.project.orino.planner.travel.client` | `GooglePlacesClient`, `OpenMeteoClient`, `EcbFxClient` — 전부 `RestClient`. `GoogleRoutesClient`는 #1208에서 제거 |
 | 푸시 | `ds.project.orino.planner.push` | `WebPushSender`, `NotificationScheduler`, `NotificationPlanner` |
 | 마이그레이션 | `orino-app-api/.../db/changelog/changes/` | `047-create-travel-tables.yaml`, `048-create-push-tables.yaml` |
 
@@ -167,58 +166,70 @@ fe/src/pages/WorkspaceSelectPage.tsx
 | 연동 | 용도 | 캐시 (Redis) | 키 |
 |---|---|---|---|
 | **Google Places (New)** | 목적지 도시 검색, 장소 검색(Text Search), 상세(영업시간·전화), 대표 사진 | 검색 결과 1h / 상세·사진 **30일**(§4.7) | API Key (SealedSecret) |
-| **Google Routes** | 도보·자동차 소요시간 | 좌표쌍+모드 기준 **30일** | 같은 키 |
 | **Open-Meteo** | 일자별 요약 + 시간대별 예보 | **6h**(§4.7) | 없음 (무료) |
 | **ECB** | 기준 환율 | **24h**(§4.7) | 없음 (무료) |
 
 ### 5.1 Google 비용 통제 (중요)
 
-Places/Routes는 **호출당 과금**이다. orino의 비용 원칙([ELOG-008](ELOG-008-s3-request-cost))상 무방비 호출은 허용하지 않는다.
+Places는 **호출당 과금**이다. orino의 비용 원칙([ELOG-008](ELOG-008-s3-request-cost))상 무방비 호출은 허용하지 않는다.
 
 - **모든 호출은 BE를 통과**하고 Redis 캐시를 먼저 본다. 캐시 미스만 외부로 나간다.
 - 장소는 한 번 검색해 `travel_place`에 **영구 저장**한다(이름·주소·좌표·google_place_id). 이후 조회는 DB만 본다. 영업시간·사진만 30일 만료 후 재조회.
 - **장소 사진은 MinIO에 캐시한다.** Google Place Photos는 요청당 과금이 크고 URL이 단기 만료라, BE가 1회 받아 MinIO(`travel/places/{placeId}.jpg`)에 저장하고 이후 `img.orino.dev`로 서빙한다. 30일 후 갱신.
-- **이동시간은 Routes 대신 직선거리 폴백을 먼저 시도할 수 있게 설계한다.** 캐시 미스 + 쿼터 초과 시 `약 N.Nkm`(§4.4)로 자연 열화한다.
+- **이동시간에는 유료 호출이 없다**(#1208). 사용자가 직접 적으므로 이 축의 비용이 0이다.
 - 일별 호출 상한을 애플리케이션 레벨에서 건다(초과 시 폴백). Google Cloud 콘솔의 예산 알림도 함께 설정한다.
 
-### 5.2 이동시간 계산 파이프라인
+### 5.2 이동 조립 (#1208 — 계산이 아니라 조회다)
 
-§4.4의 규칙을 BE가 전부 수행하고, **보드 조회 응답에 계산 결과를 함께 내려준다.** FE가 leg마다 별도 호출하지 않는다 — 그래야 오프라인에서 보드 응답 캐시만으로 이동시간이 함께 보인다(§4.6).
+이동시간을 **앱이 계산하지 않는다.** 사용자가 적어 둔 값을 읽어 보드 응답에 함께 내려준다 —
+FE가 구간마다 별도 호출하지 않아야 오프라인에서 보드 응답 캐시만으로 이동이 함께 보인다(§4.6).
 
 ```
 보드 조회
   → 해당 날짜 일정을 sort_order 순으로 정렬
   → 장소 있는 일정만 남긴다 (장소 없는 일정은 건너뛴다)
-  → 인접 쌍마다:
-       (v2.1) 도시 경계 판정: 양쪽 place.city_place_ref 비교
-         둘 다 있고 다르다 → { crossCity: true, mode: null, durationMinutes: null }
-                             여기서 끝. 외부 호출도 캐시 조회도 하지 않는다
-       직선거리(Haversine) 계산
-       ≤ 1.5km → WALK / > 1.5km → DRIVE
-       Redis 캐시 조회: travel:routes:{lat,lng}:{lat,lng}:{mode}
-         hit  → 사용
-         miss → Google Routes 호출 → 캐시 저장
-         실패 → { fallback: true, distanceM } (FE가 "약 N.Nkm" 표기)
-  → travelTimes[] 를 응답에 포함
+  → 인접 쌍의 장소 id 목록을 만든다
+  → travel_move 를 한 번에 조회 (member_id + from IN (…) + to IN (…))
+       있으면  → 적어 둔 mode·name·durationMinutes·url·memo
+       없으면  → 빈 값 (mode: null). 행 자체는 남긴다 — 그 자리가 입력 지점이다
+  → moves[] 를 응답에 포함
 ```
 
-캐시 키는 좌표를 소수 5자리로 반올림해 만든다. 순서·장소가 바뀌면 인접 쌍 자체가 달라지므로 키가 자연히 바뀐다 — **명시적 무효화가 필요 없다**(§1.3의 "순서·장소 변경 전까지 재조회 안 함"이 캐시 키 설계로 충족된다).
+**좌표를 보지 않는다.** 이동을 잇는 것이 장소 id이므로, 검색에 안 나와 이름만 적어 둔 장소
+사이에도 이동을 적을 수 있다 — 자동 계산 시절에는 Routes에 넘길 좌표가 없어 그런 구간이
+통째로 빠졌다.
 
-**(v2.1) 도시 경계 판정은 캐시보다 앞에 둔다.** 캐시에는 손댈 것이 없다 — 도시가 바뀌어도 두 좌표 사이 거리는 그대로고, 바뀌는 것은 *경계 판정*뿐이다. 그래서 판정을 조립 단계에 두면 기존 캐시가 그대로 유효하다.
+**구간마다 조회하지 않는다.** 일정 수만큼 쿼리가 나면 유료 호출을 없애면서 DB 왕복으로
+갈아탄 것일 뿐이다. 양쪽에 `IN`을 걸어 한 번에 받고 실제 쌍만 남긴다.
 
-**같은 판정을 쓰는 곳이 셋이다.** 규칙이 여러 벌이면 한 화면만 조용히 다르게 답하므로 `TravelPlace.crossesCity(a, b)` 하나로 모은다.
+**무효화가 없다.** 이동은 `(멤버, 출발 장소, 도착 장소)`에 저장되므로 순서를 바꾸거나 기준
+도시를 바꿔도 손댈 것이 없다 — 바뀌는 것은 *어느 쌍이 이어지는가*이고, 그건 매 조회마다
+다시 정해진다.
 
-| 자리 | 무엇을 견주나 |
+### 5.3 사라진 것 (#1208 이전)
+
+| 있었던 것 | 왜 없앴나 |
 |---|---|
-| 일정 사이 이동(`travelTimes[]`) | 앞 일정 장소 ↔ 뒤 일정 장소 |
-| 숙소 이동(`stayMove`) | **마지막 일정 장소** ↔ 숙소 장소 (기준 도시가 아니다) |
-| 도시 이탈 표시(`outOfBaseCity`) | 일정 장소 ↔ 그날 기준 도시 |
+| 직선거리(Haversine) → 1.5km 임계 → `WALK`/`DRIVE` 자동 판정 | 도보·자동차 두 가지밖에 표현하지 못했다 |
+| `travel:routes:{좌표}:{좌표}:{mode}` Redis 캐시 30일 | 캐시할 자동 계산이 없다 |
+| `crossCity` — 도시를 넘으면 계산하지 않음 | 정작 미리 정해 두는 이동이 그 구간이다 |
+| `fallback` — 실패 시 `약 N.Nkm` | 계산하지 않으니 실패해 대체할 값도 없다 |
 
-**출발 알림 가능 여부(`canDepartureNotify`)도 여기서 나온다.** 도시를 넘는 이동은 소요 시간이 없어 "몇 시에 나서라"를 정할 수 없다. 판정에 **외부 호출이 없다**(저장된 식별자만 본다)는 점이 중요하다 — 일정 상세를 열 때마다 유료 호출이 나가면 안 되기 때문에, 상세 응답도 같은 값을 채울 수 있다.
+**도시 경계 판정(`TravelPlace.crossesCity`)은 남아 있다.** 다만 쓰는 곳이 줄었다 — #1208에서 이동 쪽이 빠졌기 때문이다.
 
-### 5.3 구글 지도 딥링크
+| 자리 | 무엇을 견주나 | 상태 |
+|---|---|---|
+| 도시 이탈 표시(`outOfBaseCity`) | 일정 장소 ↔ 그날 기준 도시 | 유지 |
+| 오늘 밤 숙소 배지(`stayTonight.sameCity`) | 숙소 장소 ↔ 그날 기준 도시 | 유지 |
+| ~~일정 사이 이동~~ · ~~숙소 이동~~ | — | **#1208에서 빠졌다.** 도시를 넘는 구간이야말로 사용자가 미리 적어 두는 이동이다 |
 
-앱 내 계산과 무관하게 **항상 대중교통**(§4.5). 좌표로 전달한다.
+**출발 알림 가능 여부(`canDepartureNotify`)에서도 도시 조건이 빠졌다.** 이제 조건은 "직전에 장소 있는 일정이 있는가" 하나다 — 소요 시간을 사용자가 알고 있으므로 도시를 넘어도 "몇 시에 나서라"를 정할 수 있다. 판정에 **외부 호출도 DB 조회도 없다**는 점은 그대로다.
+
+### 5.4 구글 지도 딥링크
+
+앱 내 표시와 무관하게 **항상 대중교통**(§4.5). 좌표로 전달한다.
+
+**#1208 이후 이 딥링크의 역할이 커졌다.** 예전에는 "앱이 계산한 도보/자동차 대신 실제 경로를 보러 가는" 보조 통로였지만, 지금은 **사용자가 소요 시간을 확인하러 나가는 주 통로**다. 이동 편집 시트에 `구글 지도에서 시간 확인` 버튼으로 남아 있고, 거기서 본 값을 시트에 적는다.
 
 ```
 https://www.google.com/maps/dir/?api=1
@@ -238,7 +249,7 @@ https://www.google.com/maps/dir/?api=1
 [예약]  일정 저장/수정/정렬/타임존 변경 시 (§4.2 트리거)
         BE: 해당 일정의 PENDING 알림 전량 CANCELED → 다시 계산해 INSERT
             · ACTIVITY   = 시작시각 − notifyMinutes
-            · DEPARTURE  = 시작시각 − 이동시간 − 5분   (이전 장소 필요)
+            · DEPARTURE  = 시작시각 − 적어 둔 소요시간 − 5분  (이전 장소 + 적힌 분 필요)
             · MORNING    = 여행 기간 매일 현지 08:00   (일정 0건인 날은 생성 안 함)
 
 [발송]  @Scheduled(fixedDelay = 30s)
@@ -299,7 +310,7 @@ https://www.google.com/maps/dir/?api=1
 | 단계 | 신규 인프라 | 비고 |
 |---|---|---|
 | 1 (8/7–8/24) | 없음 | 순수 CRUD. **목적지는 수동 입력 + 타임존·통화 Select**로 시작하고 Places 연동은 2단계 |
-| 2 (8/25–9/14) | Google Cloud 프로젝트 · Places/Routes 키 · Redis 캐시 | 여기서 처음 유료 API가 붙는다 |
+| 2 (8/25–9/14) | Google Cloud 프로젝트 · Places 키 · Redis 캐시 | 여기서 처음 유료 API가 붙는다 (Routes는 #1208에서 제거) |
 | 3 (9/15–9/28) | Service Worker · VAPID 키(SealedSecret) · 알림 스케줄러 | 가장 무거운 단계. 실기기 3일 연속 검증 필수 |
 | 4 (9/29–10/12) | Workbox 오프라인 캐시 · MinIO `travel/` prefix | SW는 3단계에서 이미 서 있다 |
 
