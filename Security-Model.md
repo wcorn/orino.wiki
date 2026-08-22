@@ -15,6 +15,7 @@ orino의 보안 위협 식별·완화 전략. 단일 사용자 + 셀프 호스�
 | Kubernetes cluster 접근 | 치명 | 인프라 완전 접근 |
 | GitHub repo 쓰기 권한 | 치명 | 코드·인프라 임의 배포 가능 |
 | S3/MinIO 접근 | 중 | 백업·로그 열람/삭제 |
+| 단축 링크 목적지 (`shortlink`) | 중 | 목적지 교체 권한 탈취 시 **이미 뿌린 주소가 임의 사이트로 향한다** |
 
 ## 2. 위협 시나리오
 
@@ -52,6 +53,22 @@ orino의 보안 위협 식별·완화 전략. 단일 사용자 + 셀프 호스�
 | kubeconfig 유출 | 1Password 저장, 기기 fullDisk encryption |
 | destructive 명령 실수 | `kubectl` 직접 배포 금지, ArgoCD만 사용 |
 | 잘못된 SealedSecret 커밋 | kubeseal은 `ssh note1`에서만 수행 |
+
+### 2.5 공개 표면 — `s.orino.dev` (모듈 10 단축 URL)
+
+orino 최초의 **비인증 기능 표면**이다. 나머지 전 API가 JWT 뒤에 있는 것과 성질이 다르다.
+설계 근거는 [단축 URL 확정 명세 §7](Shortlink-Spec) · [아키텍처 §5·§6](Shortlink-Architecture).
+
+| 위협 | 가능성 | 영향 | 완화 |
+|------|--------|------|------|
+| 슬러그 열거로 유효 주소 수집 | 중 | 중 (목적지 노출) | 32⁵≈3,355만 공간 + 난수 생성 + **실패 응답이 상태를 구분하지 않음(404 하나)** + Envoy rate limit |
+| **OG 프리뷰를 통한 SSRF** | 중 | **높음** (내부망 MySQL·Redis·MinIO·메타데이터 엔드포인트) | DNS **해석 결과 IP**로 사설·링크로컬·CGNAT·k3s 대역 차단, 해석한 IP로 직접 연결(재바인딩 방어), 3홉·3초·1MB, **실패 사유 비노출** |
+| 오픈 리다이렉트 악용(피싱) | 중 | 중 | **설계상 임의 목적지로 보내는 것이 기능이다.** 통제는 "발급이 인증된 1인에게만 열려 있다"는 것 하나뿐 — 감수한 리스크로 명시 |
+| 비밀번호 링크 존재 노출 | 높음 | 낮음 | **알고 켠 예외**([결정 기록 D-10](Shortlink-Open-Items)). 기본 꺼짐 + 슬러그당 분당 10회 제한 |
+| 공개 표면에 트래픽 집중(집 회선) | 중 | 중 | Envoy local rate limit. CF 제거로 흡수 계층이 없다는 §4의 조건은 그대로 |
+| 방문자 프라이버시 | — | — | **IP 컬럼을 두지 않는다.** 리퍼러는 도메인까지만, UA 원문 미저장, 원시 90일 후 삭제 |
+
+> **기존 EnvoyFilter는 `api.orino.dev` vhost에만 걸려 있다.** `s.orino.dev`를 추가하지 않으면 새 공개 표면이 rate limit 없이 열린다.
 
 ## 3. 현재 방어 계층
 
@@ -99,6 +116,13 @@ Pod (Istio sidecar, mTLS 지원)
 - **Dependabot**: 의존성 알림
 - **Checkstyle / ESLint**: 코드 품질
 
+### 3.5 공개 표면 최소화 (`s.orino.dev`)
+
+- **인증 예외는 `/r/**` 한 경로뿐.** 공개 주소 `s.orino.dev/{slug}`는 게이트웨이가 `/r/{slug}`로 재작성한다 — BE 루트에 catch-all을 만들지 않아 예외 표면이 설정 한 줄로 보인다
+- 슬러그 문자셋(`^/[a-z0-9]{1,32}$`) 밖 요청은 **게이트웨이에서 404**로 끊어 BE에 닿지 않는다
+- `robots.txt`는 `Disallow: /`를 게이트웨이 `directResponse`로 반환
+- 실패 화면·비밀번호 화면은 **BE 서버 렌더 정적 HTML**이며 외부 요청이 0이다(FE 번들·CDN 의존 없음)
+
 ## 4. 미흡한 영역
 
 현재 미구축된 보안 통제. 단일 사용자라 위험도는 낮지만 인지는 필요.
@@ -106,6 +130,7 @@ Pod (Istio sidecar, mTLS 지원)
 | 영역 | 현재 상태 | 향후 |
 |------|---------|------|
 | Rate limiting (로그인) | 없음 | Istio EnvoyFilter·Spring Security로 추가 검토 |
+| Rate limiting (`s.orino.dev`) | 모듈 10과 함께 신설 | 공개 표면이라 **선택이 아니라 전제**다 (§2.5) |
 | CSP 헤더 | 없음 | React 빌드 시 meta/Nginx 설정 |
 | 보안 헤더 (HSTS 등) | 없음 (CF 기본값 의존분이 CF 제거로 사라짐) | istio Gateway·Nginx에서 명시적 설정 필요 |
 | WAF / DDoS 흡수 | 없음 (CF 제거, ELOG-009) | 감수한 리스크. 향후 Istio EnvoyFilter rate limit·공유기/방화벽 레벨 차단 검토 |

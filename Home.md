@@ -133,6 +133,22 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Travel-UI-Design) — 디자인 핸드오프 흡수
 - [결정 기록](Travel-Open-Items)
 
+## 모듈 10: 단축 URL (링크, Shortlink)
+
+**한 번 뿌린 주소를 죽지 않게 만든다.** `s.orino.dev/{5자}` — **최종 17자 고정**의 짧은 주소를 발급하고, **주소는 그대로 둔 채 목적지만 갈아끼운다**(만료된 presigned URL·정리된 공유 링크 때문에 이미 보낸 메시지의 링크가 죽는 문제). QR·방문 통계·태그 관리까지. 📝 기획 완료 (2026-08-23)
+
+> **세 번째 워크스페이스다.** 로그인 → `/select`가 **여행 · 일상 · 링크** 3카드가 되고 사이드바 전환도 3분할이 된다. 일상의 하위 메뉴가 아니다([결정 기록 D-1](Shortlink-Open-Items)).
+>
+> **orino 최초의 비인증 공개 표면**(`s.orino.dev`)이 생긴다. 실패는 없음·꺼짐·만료·삭제를 구분하지 않는 **404 한 장**이고, 방어는 [보안 위협 모델 §2.5·§3.5](Security-Model)에 있다.
+
+- [**확정 명세 v1**](Shortlink-Spec) — **정본**(§ 번호 인용 유지)
+- [유스케이스](Shortlink-Usecase)
+- [시스템 아키텍처](Shortlink-Architecture)
+- [데이터 모델링](Shortlink-Data-Model)
+- [API 설계](Shortlink-API-Spec)
+- [화면 설계](Shortlink-UI-Design) — 디자인 핸드오프 흡수
+- [결정 기록](Shortlink-Open-Items)
+
 ## 모듈 3: Tools (보류)
 
 v2 검증 이후 재개 검토. 기획 문서는 보존된다.
