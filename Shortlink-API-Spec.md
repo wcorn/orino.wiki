@@ -77,6 +77,11 @@
 
 > `state`는 저장값이 아니라 `status` + `expires_at` 조합의 파생이다(데이터 모델 §3). 화면은 이 값 하나만 보고 배지를 정한다.
 
+> **구현 시점 보강(#1236)**
+> - **`recent`에 즐겨찾기는 들어가지 않는다.** 두 섹션에 같은 카드가 두 번 나오면 `counts.all`과 눈에 보이는 행 수가 어긋난다
+> - **`counts`는 상태 필터를 적용하기 전**의 검색·태그 결과를 기준으로 센다. 걸러진 뒤에 세면 지금 눌린 칩 말고는 숫자를 알 수 없다
+> - `visitCount`는 0, `lastVisitedAt`은 `null`로 고정이다 — 방문 기록이 [#1240](https://github.com/wcorn/orino/issues/1240)에서 붙는다. 필드를 미리 내려 FE 계약을 고정하고 값만 나중에 채운다(`summary.visitsThisWeek`도 같다)
+
 ### POST `/api/shortlinks`
 ```jsonc
 // Request
@@ -133,8 +138,12 @@
 ```jsonc
 // toggle Response.data → { "state": "DISABLED" }
 // favorite Response.data → { "favorite": true }
-// DELETE  → 소프트 삭제. 204. 슬러그는 이후 영구 점유
+// DELETE  → 소프트 삭제. 슬러그는 이후 영구 점유
 ```
+
+> **구현 시점 정정(#1236)**: DELETE는 ~~204~~ **200 + 공통 envelope(`{ code, data: null }`)**다.
+> orino의 모든 DELETE가 그 형태이고, FE 인터셉터도 envelope를 전제로 짜여 있다 —
+> 이 엔드포인트 하나만 204로 두면 링크 화면에서만 응답 처리가 갈린다.
 
 ### GET `/api/shortlinks/{slug}/stats?range=30d`
 ```jsonc
@@ -158,6 +167,10 @@
 { "available": false }
 ```
 FE는 디바운스해서 부른다. 사용 중이면 `FieldError` — `이미 사용 중이에요`.
+
+> **구현 시점 보강(#1236)**: 문자셋·길이를 벗어난 슬러그에는 `available: false`가 아니라
+> **`SL-ERR-004`(400)** 로 답한다. 둘을 같은 응답으로 뭉개면 화면이 `이미 사용 중이에요`를 띄우는데,
+> 실제로는 아무도 안 쓰는 주소이고 사용자는 다른 이름을 계속 찾게 된다.
 
 ### GET `/api/shortlinks/tags`
 ```jsonc

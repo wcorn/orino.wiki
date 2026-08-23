@@ -35,6 +35,7 @@ member 1 ──< shortlink 1 ──< shortlink_tag
 | memo | VARCHAR(255) | NULL | |
 | status | VARCHAR(20) | NOT NULL | `ACTIVE` · `DISABLED` · `DELETED` |
 | favorite | BIT(1) | NOT NULL, DEFAULT 0 | 즐겨찾기 |
+| custom_slug | BIT(1) | NOT NULL, DEFAULT 0 | 사용자가 슬러그를 직접 지었는지(「커스텀」 배지). **길이로는 판정할 수 없다** — 5자짜리 커스텀 슬러그가 자동 발급과 구분되지 않는다([API](Shortlink-API-Spec)의 `custom` · [#1236](https://github.com/wcorn/orino/issues/1236)) |
 | password_hash | VARCHAR(72) | NULL | BCrypt(60자). NULL이면 비밀번호 없음 |
 | expires_at | DATETIME(6) | NULL | NULL이면 만료 없음 |
 | og_title | VARCHAR(255) | NULL | 프리뷰 결과(있으면) |
@@ -132,7 +133,14 @@ member 1 ──< shortlink 1 ──< shortlink_tag
 
 `055-create-shortlink-tables.yaml` 하나로 5테이블을 만든다. 기존 테이블 변경 없음.
 
+> **구현 시점 정정(#1236)**: 055는 **3테이블(`shortlink` · `shortlink_tag` · `shortlink_target_history`)만** 만든다.
+> 방문 2테이블은 통계 단계([#1240](https://github.com/wcorn/orino/issues/1240))에서 별도 changelog로 붙인다 — 쓰는 코드 없이 테이블만 서 있으면 스키마가 무엇을 약속하는지 흐려진다.
+>
+> 세 changeSet 모두 **`rollback: dropTable`을 명시한다.** 자동 롤백은 인덱스를 먼저 지우려 드는데
+> FK가 그 인덱스를 쓰고 있어 MySQL이 거부한다(`054-create-travel-move.yaml`과 같은 이유).
+> `TravelMultiCityMigrationTest`가 태그 지점까지 되감으므로 이 실패는 테스트에서 바로 드러난다.
+
 체크:
-- `favorite` · `is_bot`은 **`BIT(1)`**로 선언한다. `BOOLEAN`으로 적으면 Hibernate `validate`가 깨진다
+- `favorite` · `custom_slug` · `is_bot`은 **`BIT(1)`**로 선언한다. `BOOLEAN`으로 적으면 Hibernate `validate`가 깨진다
 - `target_url`(2048)은 `VARCHAR`다. `TEXT`가 아니므로 `@JdbcTypeCode` 처리가 필요 없다
 - `visit_date`는 `DATE`(시각 아님)
