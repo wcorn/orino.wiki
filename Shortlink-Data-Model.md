@@ -136,6 +136,9 @@ member 1 ──< shortlink 1 ──< shortlink_tag
 > **구현 시점 정정(#1236)**: 055는 **3테이블(`shortlink` · `shortlink_tag` · `shortlink_target_history`)만** 만든다.
 > 방문 2테이블은 통계 단계([#1240](https://github.com/wcorn/orino/issues/1240))에서 별도 changelog로 붙인다 — 쓰는 코드 없이 테이블만 서 있으면 스키마가 무엇을 약속하는지 흐려진다.
 >
+> **#1240에서 `056-create-shortlink-visit-tables.yaml`로 `shortlink_visit` · `shortlink_visit_daily`를 만들었다.** 컬럼 구성은 §2.4·§2.5 그대로이고, 일별 누적은 엔티티가 아니라
+> `INSERT … ON DUPLICATE KEY UPDATE` 한 문장이다(`ShortlinkVisitDailyRepository.accumulate`) — 읽어서 +1 하고 저장하면 동시 방문 두 건이 하나로 뭉개진다.
+>
 > 세 changeSet 모두 **`rollback: dropTable`을 명시한다.** 자동 롤백은 인덱스를 먼저 지우려 드는데
 > FK가 그 인덱스를 쓰고 있어 MySQL이 거부한다(`054-create-travel-move.yaml`과 같은 이유).
 > `TravelMultiCityMigrationTest`가 태그 지점까지 되감으므로 이 실패는 테스트에서 바로 드러난다.
