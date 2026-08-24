@@ -166,7 +166,7 @@
 > - `range`는 `7d`·`30d` 형식이고 **잘못된 값에 에러를 내지 않는다** — 30일로 본다. 통계는 참고치이고, 범위 하나 때문에 화면이 비는 것보다 기본값으로 보여 주는 편이 낫다. 상한은 365일
 > - **`lastVisitedAt`도 원시에서 나온다.** 90일 넘게 방문이 없으면 원시가 지워져 `null`이 된다 — 총 방문(`totalVisits`)은 집계에서 나오므로 그대로 남는다. "방문 수는 있는데 마지막 방문이 비어 있는" 조합이 정상이다
 > - `devices`의 비율 분모에서 **`UNKNOWN`을 빼지 않는다.** 판정 실패를 없는 것처럼 만들면 합이 100%가 되면서 정확해 보이는 착시가 생긴다. 그래서 비율의 합이 1이 아닐 수 있다
-> - `countries`는 판정 수단(GeoLite2, [#1241](https://github.com/wcorn/orino/issues/1241))이 붙기 전까지 **항상 빈 배열**이다
+> - `countries`는 **항상 빈 배열이다** — 국가를 판정하지 않기로 했다(2026-08-24, [D-9](Shortlink-Open-Items) 뒤집힘 · [#1241](https://github.com/wcorn/orino/issues/1241) 미착수 종료). 화면은 그 줄을 그리지 않는다
 
 ### GET `/api/shortlinks/slug-available?slug=jeju`
 ```jsonc

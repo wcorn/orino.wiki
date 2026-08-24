@@ -107,7 +107,9 @@
    - 우: QR 140×140 + `<Button variant="outline" size="sm">PNG 저장</Button>`
 2. **통계 카드** — 지표 3개(`총 방문` / `최근 7일` / `마지막 방문`, 숫자 `text-[28px] font-semibold tabular-nums`, 라벨 `text-xs muted`), 우측 Bot 아이콘 + `봇·프리뷰 18건은 따로 셉니다 — 통계는 참고치`. 아래 **최근 30일 일별 막대**: 높이 120px, `flex items-end gap-[3px]`, 막대 `flex-1 rounded-t-[2px]`, 값 있는 날 `bg-primary` / 없는 날 `bg-muted`. 축 라벨 3개(`시작일 / 중간 / 오늘`)
 3. **유입 경로**(SL-016) — 라벨 + 값(tabular) + 진행바(`h-1.5 rounded-full bg-muted` 위 `bg-primary`). **도메인 수준까지만**
-4. **기기 · 국가** — Smartphone/Monitor + 퍼센트, 구분선 아래 Globe + `KR 92%`, 마지막 줄 `국가만 봅니다. IP는 저장하지 않아요.`
+4. **기기 · ~~국가~~** — Smartphone/Monitor + 퍼센트, 마지막 줄 `국가만 봅니다. IP는 저장하지 않아요.`
+   - **국가 줄은 그리지 않는다**(2026-08-24, [D-9](Shortlink-Open-Items) 뒤집힘). `countries`가 항상 빈 배열이라
+     화면은 그 줄을 자동으로 접는다 — 빈 칸에 `—`를 넣지 않는다. 기기 판정은 User-Agent로 그대로 남았다
 5. **목적지 교체 이력**(SL-008) — History + URL + `날짜 — 사유`. 과거 항목 `opacity-70` + `line-through`(현재 목적지 제외)
 
 ## 6. 모바일 `/links` (390×844)

@@ -87,12 +87,14 @@ member 1 ──< shortlink 1 ──< shortlink_tag
 | visited_at | DATETIME(6) | NOT NULL | |
 | referrer_domain | VARCHAR(255) | NULL | **도메인까지만.** 저장 시점에 잘라 넣는다 |
 | device | VARCHAR(20) | NULL | `MOBILE` · `DESKTOP` · `TABLET` · `UNKNOWN` |
-| country | CHAR(2) | NULL | ISO 3166-1 alpha-2. 판정 실패 시 NULL |
+| country | CHAR(2) | NULL | ISO 3166-1 alpha-2. **항상 NULL이다** — 국가를 판정하지 않기로 했다(2026-08-24, [D-9](Shortlink-Open-Items) 뒤집힘). 컬럼은 남겨 둔다: 지우면 나중에 마이그레이션이 한 번 더 필요하고, 값이 비는 것은 화면이 이미 다루고 있다 |
 | is_bot | BIT(1) | NOT NULL, DEFAULT 0 | 봇·프리뷰 여부 |
 
 인덱스: `idx_visit_link_time (shortlink_id, visited_at DESC)` · `idx_visit_time (visited_at)` — 90일 정리 배치
 
-> **IP 컬럼이 없다. 없는 것이 설계다**(명세 §8.1). 국가는 판정 결과 2자만 남고, User-Agent 원문과 전체 리퍼러 URL도 저장하지 않는다. 나중에 "분석에 필요할지 모르니 원문도 넣자"는 요구가 오면 이 문단을 근거로 거절한다.
+> **IP 컬럼이 없다. 없는 것이 설계다**(명세 §8.1). 국가 판정을 하지 않기로 한 뒤에는 IP를 **읽지도** 않는다(D-9). 남는 것은 판정 결과 2자 자리뿐이고 그마저 비어 있다.
+>
+> 〈원문〉 국가는 판정 결과 2자만 남고, User-Agent 원문과 전체 리퍼러 URL도 저장하지 않는다. 나중에 "분석에 필요할지 모르니 원문도 넣자"는 요구가 오면 이 문단을 근거로 거절한다.
 
 ### 2.5 shortlink_visit_daily (집계 · 영구)
 

@@ -30,12 +30,12 @@
 │   ├ redirect/   RedirectController  ·  실패·비밀번호 화면 서버 렌더             │
 │   ├ controller/ ShortlinkController (관리 API)                                   │
 │   ├ service/    발급 · 슬러그 생성 · 목적지 교체 · 통계 조회                     │
-│   ├ visit/      VisitRecorder(@Async) · 봇 판정 · 기기 판정 · GeoIP             │
+│   ├ visit/      VisitRecorder(@Async) · 봇 판정 · 기기 판정                     │
 │   └ og/         OgPreviewService (SSRF 방어 fetch)                              │
 └─────────────────────────────────────────────────────────────────────────────────┘
         │                          │
         ▼                          ▼
-   MySQL (shortlink 5테이블)   GeoLite2-Country.mmdb (이미지 내장)
+   MySQL (shortlink 5테이블)      (GeoLite2 미도입 — D-9 뒤집힘)
 ```
 
 **신규 배포 대상이 없다.** 새 Deployment·이미지·Helm 차트·CI 잡을 만들지 않는다. 늘어나는 것은 **VirtualService 1개 · EnvoyFilter 1개 · BE 패키지 1개 · 테이블 5개**다.
@@ -86,7 +86,7 @@ FE 번들을 거치지 않는다(명세 §6.1·§7). BE 리소스로 **HTML 2장
 RedirectController ──▶ VisitRecorder.record(...)   @Async, 별도 트랜잭션
                             ├ User-Agent  → 봇 여부 · 기기 구분     (원문 저장 안 함)
                             ├ Referer     → 도메인만 추출            (전체 URL 저장 안 함)
-                            ├ X-Forwarded-For 첫 IP → 국가 2자      (IP 저장 안 함)
+                            ├ (국가 판정 없음 — IP를 읽지 않는다, D-9)
                             ├ INSERT shortlink_visit                (원시, 90일)
                             └ UPSERT shortlink_visit_daily          (집계, 영구)
 ```
@@ -101,7 +101,15 @@ RedirectController ──▶ VisitRecorder.record(...)   @Async, 별도 트랜�
 
 > **주기 루프 인벤토리에 행을 추가하지 않는다.** [Periodic-Loops](Periodic-Loops)는 *S3나 유료 외부 API를 두드리는* 루프만 싣는다. 이 배치는 로컬 MySQL DELETE라 비용 표면이 없다. PR 체크리스트 항목에는 "해당 없음"으로 답한다.
 
-## 4. 국가 판정 (GeoIP)
+## 4. 국가 판정 (GeoIP) — **하지 않는다**
+
+> **2026-08-24 정정(개발자 판단).** GeoLite2를 들이지 않는다([D-9](Shortlink-Open-Items) 뒤집힘,
+> [#1241](https://github.com/wcorn/orino/issues/1241) 미착수 종료). 방문 기록에 **IP를 읽는 코드가 없고**,
+> `shortlink_visit.country`는 컬럼만 남아 항상 NULL이다. `stats`의 `countries`는 항상 빈 배열이다.
+>
+> 아래는 채택했다가 뒤집힌 기록이다 — 국가가 정말 필요해지면 여기서 다시 출발한다.
+
+### 원안 (뒤집힌 기록)
 
 **Cloudflare를 제거(#456)하면서 `CF-IPCountry`를 잃었고, 현재 인프라에 국가를 알 수단이 없다.** SL-019를 하려면 수단을 새로 들여야 한다.
 
