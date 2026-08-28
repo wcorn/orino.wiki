@@ -158,7 +158,7 @@ TanStack Query + `features/ledger/queryKeys.ts` (`features/travel/queryKeys.ts`�
 - `Sidebar.tsx`: `WorkspaceButton` 3개 → `Menu` 드롭다운, `LEDGER_NAV_ITEMS` · `isLedgerWorkspace()` 추가
 - 워크스페이스 판정은 **경로 하나로만** 한다(기존 `isTravelWorkspace`·`isLinkWorkspace` 원칙)
 
-> **이 두 파일은 여행이 매일 지나간다.** 한 PR에 묶어 통째로 되돌릴 수 있게 두고, **10/13 기능 동결 전에 머지한다** → [D-10](Ledger-Open-Items)
+> **이 두 파일은 여행·일상·링크가 모두 지나간다.** 한 PR에 묶어 통째로 되돌릴 수 있게 두고, 가계부 화면 구현과 섞지 않는다 → [D-10](Ledger-Open-Items)
 
 ## 9. 테스트
 
