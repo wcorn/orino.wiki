@@ -2,7 +2,7 @@
 
 > **제품 결정 정본.** 다른 문서와 어긋나면 이 문서가 이긴다. § 번호는 인용 대상이므로 **재배치하지 않는다**(내용이 폐기되면 취소선으로 남긴다).
 >
-> [PRD §15](PRD) · [유스케이스](Ledger-Usecase) · [아키텍처](Ledger-Architecture) · [데이터 모델](Ledger-Data-Model) · [API](Ledger-API-Spec) · [화면](Ledger-UI-Design) · [결정 기록](Ledger-Open-Items)
+> [Epic #1257](https://github.com/wcorn/orino/issues/1257) · [PRD §15](PRD) · [유스케이스](Ledger-Usecase) · [아키텍처](Ledger-Architecture) · [데이터 모델](Ledger-Data-Model) · [API](Ledger-API-Spec) · [화면](Ledger-UI-Design) · [결정 기록](Ledger-Open-Items)
 
 ## 0. 이 문서를 만든 경위 — 그리고 § 번호 대응
 
