@@ -1,0 +1,364 @@
+# API 설계: 가계부 (Ledger)
+
+> [확정 명세](Ledger-Spec) · [데이터 모델](Ledger-Data-Model) · [아키텍처](Ledger-Architecture) · [화면 설계](Ledger-UI-Design)
+>
+> 전 구간 **JWT 필수**. 링크(`s.orino.dev`)와 달리 비인증 공개 표면이 없다.
+> 응답 봉투·에러 규약은 [BE 에러 처리 컨벤션](BE-Error-Convention)을 따른다. 금액은 전부 **원 단위 정수(`long`)**.
+
+## 0. 에러 코드 (`LDG-ERR-XXX`)
+
+| 코드 | 상황 | HTTP |
+|---|---|---|
+| `LDG-ERR-001` | 존재하지 않는 자산 | 404 |
+| `LDG-ERR-002` | 자산 없는 거래는 만들 수 없다 | 400 |
+| `LDG-ERR-003` | 이체의 출금·입금 자산이 같다 | 400 |
+| `LDG-ERR-004` | 이체인데 대상 자산이 없다 | 400 |
+| `LDG-ERR-005` | 카테고리 흐름(수입/지출/이체)이 거래 유형과 다르다 | 400 |
+| `LDG-ERR-006` | 존재하지 않는 거래 | 404 |
+| `LDG-ERR-007` | 존재하지 않는 청구서 | 404 |
+| `LDG-ERR-008` | 이미 납부 완료된 청구서 | 409 |
+| `LDG-ERR-009` | 결제 금액이 청구액을 넘는다 | 400 |
+| `LDG-ERR-010` | 신용카드가 아닌 자산에 청구서를 요청했다 | 400 |
+| `LDG-ERR-011` | 존재하지 않는 정기 항목 | 404 |
+| `LDG-ERR-012` | 주기 규칙이 유효하지 않다 | 400 |
+| `LDG-ERR-013` | 이미 확정된 회차는 예정 조작을 할 수 없다 | 409 |
+| `LDG-ERR-014` | 카테고리 순환 참조(대분류를 자기 하위로) | 400 |
+| `LDG-ERR-015` | 3단 이상 카테고리 | 400 |
+| `LDG-ERR-016` | 할부 개월 수가 범위 밖 | 400 |
+| `LDG-ERR-017` | 이미 되돌린 가져오기 배치 | 409 |
+| `LDG-ERR-018` | 가져오기 파일 형식·매핑 오류 | 400 |
+| `LDG-ERR-019` | 체크카드에 연결 계좌가 없다 | 400 |
+| `LDG-ERR-020` | 지원하지 않는 통화 (차기) | 400 |
+
+## 1. 요약 — `/select` 카드와 대시보드
+
+### `GET /api/ledger/summary`
+
+`/select` 4번째 카드와 대시보드 상단이 함께 쓴다.
+
+```json
+{
+  "monthEstimate": 1420000,
+  "monthSpent": 1240000,
+  "monthScheduled": 180000,
+  "monthBudget": 1500000,
+  "monthEndBalance": 438000,
+  "remainingOutflow": 1062000,
+  "overdueCount": 1,
+  "uncategorizedCount": 3,
+  "period": { "start": "2026-08-01", "end": "2026-08-31" }
+}
+```
+
+> **요약을 못 받으면 카드의 메타 줄을 그리지 않는다.** `0`과 「모른다」는 다르다 — `WorkspaceSelectPage`의 기존 규칙이다.
+> `monthEndBalance`·`remainingOutflow`·`overdueCount`는 **v1.5부터** 채워진다. v1에서는 `null`이고 화면은 그 줄을 비운다([확정 명세 §15.1](Ledger-Spec)).
+
+### `GET /api/ledger/dashboard`
+
+[확정 명세 §8.2](Ledger-Spec)의 2축 요약 + 다가오는 결제 5건 + 자산 요약 + 정리할 것.
+
+```json
+{
+  "spending": {
+    "spent": 1240000, "scheduled": 180000, "scheduledCount": 6,
+    "estimate": 1420000, "budget": 1500000,
+    "confirmedRatio": 0.827, "scheduledRatio": 0.12, "remaining": 80000
+  },
+  "cashflow": {
+    "remainingOutflow": 1062000,
+    "breakdown": [
+      { "kind": "CARD_PAYMENT", "label": "카드 대금", "amount": 842000, "date": "2026-09-14", "assetName": "국민은행 급여통장" },
+      { "kind": "RECURRING_TRANSFER", "label": "자동이체", "amount": 220000, "count": 3 }
+    ],
+    "currentBalance": 1500000,
+    "monthEndBalance": 438000
+  },
+  "upcoming": [ /* D-day 순 5건 */ ],
+  "netWorth": { "totalAssets": 6410300, "liabilities": -1700500, "netWorth": 4709800 },
+  "income": { "amount": 3850000, "note": "급여 3,850,000 · 8월 25일 입금 확정" },
+  "todo": { "uncategorized": 3, "overdue": 1 }
+}
+```
+
+> `spending`과 `cashflow`를 **한 객체로 합치지 않는다.** 다른 질문에 답하고 카드 대금·이체가 서로 다르게 들어간다([확정 명세 §8.2](Ledger-Spec)).
+
+## 2. 자산
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/assets` | 그룹별 자산 + 그룹 합계 + 총자산·부채·순자산 + 숨긴 자산 |
+| POST | `/api/ledger/assets` | 생성 |
+| PATCH | `/api/ledger/assets/{id}` | 수정 (숨김·순서 포함) |
+| GET | `/api/ledger/assets/{id}` | 상세 — 잔액·추이(`range=day\|month\|year`)·카테고리 분포 |
+| GET | `/api/ledger/assets/{id}/transactions` | 그 자산의 내역 (**running balance 포함**) |
+| POST | `/api/ledger/assets/{id}/reconcile` | **잔액 맞추기** — 실제 잔액 → 조정 거래 생성 |
+| GET/POST/PATCH | `/api/ledger/asset-groups` | 그룹 |
+
+`POST /assets/{id}/reconcile`
+
+```json
+{ "actualBalance": 1487000, "occurredOn": "2026-08-28", "memo": "ATM 확인" }
+→ 201 { "adjustmentTransactionId": 8812, "difference": -13000 }
+```
+
+> 차액이 0이면 거래를 만들지 않고 `204`. **어긋남을 감추지 않되, 없는 거래를 만들지도 않는다.**
+
+## 3. 거래
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/transactions` | 내역. **확정 + 예정 통합** |
+| POST | `/api/ledger/transactions` | 입력 |
+| PATCH | `/api/ledger/transactions/{id}` | 수정 |
+| DELETE | `/api/ledger/transactions/{id}` | 소프트 삭제 (되돌리기 가능) |
+| POST | `/api/ledger/transactions/{id}/refund` | **상쇄 거래 생성** (전액·부분) |
+| POST | `/api/ledger/transactions/bulk` | 일괄 편집·삭제 |
+| GET | `/api/ledger/transactions/suggest?q=` | 내용 자동완성 → 과거의 카테고리·자산 제안 |
+| GET | `/api/ledger/transactions/calendar?month=` | 일별 합계 (과거=실제, 미래=예정) |
+
+`GET /transactions` 파라미터
+
+| 이름 | 값 | 설명 |
+|---|---|---|
+| `from` / `to` | date | 기본: 이번 달 1일 ~ **오늘+30일** |
+| `filter` | `all` · `confirmed` · `scheduled` | 기본 `all` |
+| `assetId` `categoryId` `tag` `q` | | |
+| `minAmount` `maxAmount` | long | |
+| `excludeTrip` | bool | 여행 제외 (차기) |
+
+응답은 **날짜 그룹 + 오늘 기준선**이 그려지도록 정렬해 내려준다.
+
+```json
+{
+  "todayLine": "2026-08-28",
+  "monthTotals": { "income": 3850000, "expense": 1240000, "transfer": 168000,
+                   "scheduledExpense": 180000, "scheduledCount": 6 },
+  "groups": [
+    { "date": "2026-08-28", "income": 0, "expense": 13500, "items": [ … ] }
+  ],
+  "scheduled": [
+    { "kind": "RECURRING", "recurringId": 12, "occurrenceDate": "2026-08-31",
+      "dday": 3, "title": "넷플릭스 프리미엄", "amount": 17000,
+      "categoryName": "구독", "assetName": "신한 Deep Dream",
+      "type": "EXPENSE", "estimated": false, "overdue": false }
+  ]
+}
+```
+
+> **`scheduled`를 별도 배열로 내려도 화면은 한 스크롤로 그린다.** 배열을 나눈 것은 기준선을 서버가 정하기 위함이지 화면을 나누라는 뜻이 아니다([확정 명세 §8.3](Ledger-Spec)).
+
+`POST /transactions`
+
+```json
+{
+  "type": "EXPENSE", "amount": 4500, "occurredOn": "2026-08-28",
+  "assetId": 3, "categoryId": 21, "title": "스타벅스 역삼",
+  "memo": null, "tags": ["회사"],
+  "installment": { "months": 6, "interestFree": true },
+  "tripId": null
+}
+```
+
+- `occurredOn`이 **미래면 `status='SCHEDULED'`로 저장**하고 응답에 `"savedAs": "SCHEDULED"`를 담는다. 화면은 그 사실을 알려준다
+- `categoryId`는 **생략 가능**(미분류)
+- `type='TRANSFER'`면 `counterAssetId` 필수
+
+## 4. 예정
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/upcoming?days=30` | **4출처 UNION** + 종류별 집계 + 최저 예상 잔액 |
+| GET | `/api/ledger/upcoming/balance-curve?days=30` | 일자별 예상 잔액 (v2) |
+| PATCH | `/api/ledger/upcoming/occurrence` | 회차 조작 — 금액·건너뛰기·날짜·미납 |
+| POST | `/api/ledger/upcoming/occurrence/confirm` | 미납 건을 **실제 출금일로 확정** |
+| POST | `/api/ledger/upcoming/{txId}/promote` | 직접 예약 → 정기 항목 승격 (v2) |
+
+`PATCH /upcoming/occurrence`
+
+```json
+{ "recurringId": 12, "occurrenceDate": "2026-09-02",
+  "action": "UNPAID", "amount": null, "movedTo": null, "note": "카드 정지" }
+```
+
+`action`: `AMOUNT` · `SKIP` · `MOVE` · `UNPAID` · `REVERTED`
+
+> **`UNPAID`는 응답에서 사라지지 않는다.** 미납 건은 `overdue: true`로 예정 목록에 계속 나오고 예상 잔액에 계속 반영된다. **「무시」에 해당하는 action은 없다** — 의도적으로 넣지 않았다([확정 명세 §6.4](Ledger-Spec)).
+
+`GET /upcoming` 응답 발췌
+
+```json
+{
+  "stats": { "outflow30": 1159300, "income30": 3850000,
+             "minBalance": { "amount": 340700, "date": "2026-09-25",
+                             "reason": "청약 이체 직후" },
+             "count": 14, "byKind": { "RECURRING": 9, "ONE_OFF": 2, "CARD": 2, "INSTALLMENT": 1 } },
+  "items": [
+    { "kind": "CARD_PAYMENT", "statementId": 7, "date": "2026-09-14", "dday": 17,
+      "title": "카드 대금 · 신한 Deep Dream", "amount": 842000,
+      "isTransfer": true, "assetName": "국민은행 급여통장" }
+  ]
+}
+```
+
+## 5. 카드 · 청구서
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/cards` | 보유 카드 목록 + 결제 예정액 + 실적 진행률(v2) |
+| GET | `/api/ledger/cards/{assetId}/statements` | 청구서 목록 + 현재 사이클 |
+| GET | `/api/ledger/cards/{assetId}/statements/{id}` | **산식 브레이크다운** |
+| GET | `/api/ledger/statements/{id}/transactions` | 그 청구서에 편입된 사용 건 |
+| POST | `/api/ledger/statements/{id}/pay` | **결제 처리** |
+| POST | `/api/ledger/statements/{id}/adjust` | 차액 조정 |
+| GET | `/api/ledger/cards/{assetId}/installments` | 할부 잔여 |
+
+`GET /statements/{id}` — [확정 명세 §7.4](Ledger-Spec) 산식을 **항목 그대로** 내려준다
+
+```json
+{
+  "id": 7, "status": "CONFIRMED",
+  "cycle": { "start": "2026-08-01", "end": "2026-08-31" },
+  "paymentDate": "2026-09-14",
+  "breakdown": {
+    "usage": { "amount": 782000, "count": 34 },
+    "installment": { "amount": 90000, "count": 2 },
+    "carriedOver": 0,
+    "interestFee": 0,
+    "refund": -30000,
+    "discount": 0,
+    "adjustment": 0
+  },
+  "total": 842000
+}
+```
+
+`POST /statements/{id}/pay`
+
+```json
+{ "mode": "PARTIAL", "amount": 400000, "paymentAssetId": 1, "paidOn": "2026-09-14" }
+```
+
+```json
+→ 200 {
+  "status": "PARTIAL",
+  "paidAmount": 400000,
+  "carriedOver": 442000,
+  "carriedToStatementId": 8,
+  "transferTransactionId": 9014,
+  "notice": "남은 442,000은 부채로 계속 잡히고 다음 청구서에 별도 항목으로 편입됩니다."
+}
+```
+
+- 생성되는 거래는 **반드시 `type='TRANSFER'` · `source='CARD_PAYMENT'`** 다. 지출 합계에 들어가지 않는다
+- `mode: "FULL"`이면 `amount`를 무시하고 청구액 전액으로 처리한다
+- 리볼빙 수수료는 **다음 청구서의 `interestFee`** 로 들어가고, 그때 「이자/수수료」 카테고리 **지출 거래**가 하나 생긴다
+
+## 6. 정기 항목
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/recurring` | 목록 + 스탯(월 고정비·연 환산·구독 수) + **점검 신호 4종** |
+| POST | `/api/ledger/recurring` | 생성 |
+| PATCH | `/api/ledger/recurring/{id}` | 수정 — **이후 예정에 즉시 반영, 과거 내역 불변** |
+| POST | `/api/ledger/recurring/{id}/pause` | 일시 정지 (기간) |
+| POST | `/api/ledger/recurring/{id}/end` | 해지 (**소급 해지 시 일괄 되돌리기 여부를 묻는다**) |
+| POST | `/api/ledger/recurring/{id}/resume` | 재개 |
+| GET | `/api/ledger/recurring/{id}/history` | 금액 변경 이력 + 미발생 이력 |
+
+`POST /recurring/{id}/end`
+
+```json
+{ "endedOn": "2026-07-01", "revertPostedAfter": true }
+→ 200 { "reverted": 2, "message": "7월 1일 이후 자동 기록된 2건을 되돌렸습니다." }
+```
+
+> `revertPostedAfter`를 **기본값 없이 명시적으로 받는다.** 소급 해지는 이미 원장에 들어간 것을 지우는 유일한 경로라 사람이 매번 답해야 한다.
+
+점검 신호(`signals`) — [확정 명세 §6.6](Ledger-Spec)
+
+```json
+"signals": {
+  "priceIncreased": [ { "recurringId": 12, "from": 12000, "to": 17000, "changedOn": "2026-03-01" } ],
+  "trialEnding":    [ { "recurringId": 30, "endsOn": "2026-08-30", "amount": 4990 } ],
+  "longUnchanged":  [ 13, 14, 22 ],
+  "noEndDate":      [ 11, 12, 13, 18, 20 ]
+}
+```
+
+## 7. 예산 · 통계 · 설정
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET/PUT | `/api/ledger/budget?period=2026-08` | 월·카테고리 예산 + 진행률 + 하루 사용 가능액 |
+| GET | `/api/ledger/stats?period=&perspective=&excludeTrip=` | 카테고리·자산별·고정/변동·연간 |
+| GET | `/api/ledger/stats/search` | 복합 검색 (기간·금액 범위·태그·내용) |
+| GET | `/api/ledger/export?from=&to=&format=csv\|xlsx` | 내보내기 |
+| GET/PATCH | `/api/ledger/settings` | 월 시작일·기본 자산·기본 관점 |
+| GET/POST/PATCH/DELETE | `/api/ledger/categories` | 카테고리 (통합 포함) |
+| GET/POST/DELETE | `/api/ledger/auto-rules` | 자동 분류 규칙 (v2) |
+| GET/POST | `/api/ledger/points` | 포인트 (v2) |
+
+`GET /stats` — 관점 전환 시 **차이 금액을 서버가 계산해 내려준다**
+
+```json
+{
+  "perspective": "SPEND",
+  "total": 1240000,
+  "perspectiveDiff": { "other": "BILLING", "otherTotal": 1092000, "diff": -148000,
+                       "reason": "할부 때문" },
+  "byCategory": [ … ], "byAsset": [ … ], "fixedVsVariable": { … }
+}
+```
+
+> **청구서·예정·예상 잔액 API는 `perspective` 파라미터를 받지 않는다.** 항상 청구 기준이다([확정 명세 §10.1](Ledger-Spec)).
+
+`PATCH /categories/{id}/merge`
+
+```json
+{ "targetCategoryId": 30 }
+→ 200 { "movedTransactions": 142 }
+```
+
+내역이 함께 따라간다. 원본은 `archived`로 남고 **거래는 지워지지 않는다.**
+
+## 8. 가져오기 (v2)
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/ledger/import/analyze` | 파일 업로드 → 시트·헤더 인식 |
+| POST | `/api/ledger/import/preview` | 매핑 적용 → **중복 후보·미분류·형식 오류** |
+| POST | `/api/ledger/import/execute` | 배치 기록 |
+| GET | `/api/ledger/import/batches` | 이력 |
+| POST | `/api/ledger/import/batches/{id}/revert` | **배치 통째 되돌리기** |
+| GET/POST/DELETE | `/api/ledger/import/presets` | 매핑 프리셋 |
+
+`POST /import/preview` 응답
+
+```json
+{
+  "rows": 41, "importable": 34,
+  "duplicates": [ { "row": 12, "matchTransactionId": 8801, "reason": "날짜+금액+내용+자산 일치" } ],
+  "uncategorized": 2, "invalid": 0
+}
+```
+
+> **`duplicates`는 후보일 뿐이다. 병합 API가 없다.** 사용자가 행을 체크 해제하는 것이 유일한 처리다 — 자동 병합의 불투명함이 원장 신뢰를 깨뜨린다는 벤치마크 교훈([확정 명세 §12](Ledger-Spec)).
+
+## 9. 화면 ↔ API 대응
+
+| 화면 | 주 호출 |
+|---|---|
+| `/select` 카드 | `GET /summary` |
+| `/ledger` | `GET /dashboard` |
+| `/ledger/transactions` | `GET /transactions` · `GET /transactions/calendar` |
+| `/ledger/upcoming` | `GET /upcoming` · `GET /upcoming/balance-curve` |
+| `/ledger/assets` | `GET /assets` |
+| `/ledger/assets/:id` | `GET /assets/{id}` · `GET /assets/{id}/transactions` |
+| `/ledger/cards` | `GET /cards` |
+| `/ledger/cards/:id/statements` | `GET /cards/{id}/statements` · `POST /statements/{id}/pay` |
+| `/ledger/recurring` | `GET /recurring` |
+| `/ledger/budget` | `GET /budget` |
+| `/ledger/stats` | `GET /stats` |
+| `/ledger/import` | `POST /import/*` |
+| `/ledger/settings` | `GET /settings` · `GET /categories` · `GET /auto-rules` |
+| 입력 모달 | `POST /transactions` · `GET /transactions/suggest` |

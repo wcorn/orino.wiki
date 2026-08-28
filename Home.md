@@ -149,6 +149,22 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Shortlink-UI-Design) — 디자인 핸드오프 흡수
 - [결정 기록](Shortlink-Open-Items)
 
+## 모듈 11: 가계부 (Ledger)
+
+**이미 쓴 돈과 앞으로 나갈 돈을 한 화면에 놓아, "이번 달 얼마 쓰게 되고 월말에 얼마 남나"에 답한다.** 자산(카드·계좌) 단위 복식부기 + 카드 청구 사이클 정산 + 정기 항목(구독·보험·자동이체) 자동 기록. 수동 입력의 통제권은 사람이 갖고 계산은 서비스가 한다. 📝 기획 완료 (2026-08-28)
+
+> **네 번째 워크스페이스다.** `/select`가 **여행 · 일상 · 링크 · 가계부** 4카드가 되고, 사이드바 스위처는 224px에 4칸이 들어가지 않아 **드롭다운으로 바뀐다**. PRD 초안의 「일상 워크스페이스 소속」은 폐기했다([결정 기록 D-1](Ledger-Open-Items)).
+>
+> **신규 배포 대상도 유료 외부 API도 없다.** 공휴일(`HolidayQueryService`)·환율(`EcbRatesClient`, ECB 무료)은 이미 있는 것을 쓴다. 대신 **원장에 쓰는 스케줄러가 생긴다** — 중복 기록은 애플리케이션 락이 아니라 `UNIQUE(recurring_id, occurrence_date)`로 막는다([D-2](Ledger-Open-Items)).
+
+- [**확정 명세 v1·v1.5·v2**](Ledger-Spec) — **정본**(§ 번호 인용 유지)
+- [유스케이스](Ledger-Usecase)
+- [시스템 아키텍처](Ledger-Architecture)
+- [데이터 모델링](Ledger-Data-Model)
+- [API 설계](Ledger-API-Spec)
+- [화면 설계](Ledger-UI-Design) — 디자인 핸드오프 흡수
+- [결정 기록](Ledger-Open-Items)
+
 ## 모듈 3: Tools (보류)
 
 v2 검증 이후 재개 검토. 기획 문서는 보존된다.
