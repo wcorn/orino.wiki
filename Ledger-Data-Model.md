@@ -186,7 +186,7 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | category_id | BIGINT | NULL | **NULL = 미분류.** 허용한다 |
 | title | VARCHAR(120) | NULL | 가맹점·적요 |
 | memo | VARCHAR(500) | NULL | |
-| source | VARCHAR(20) | NOT NULL | `MANUAL` · `RECURRING` · `SCHEDULED_ONE_OFF` · `CARD_PAYMENT` · `INSTALLMENT` · `ADJUSTMENT` · `IMPORT` |
+| source | VARCHAR(20) | NOT NULL | `MANUAL` · `RECURRING` · `SCHEDULED_ONE_OFF` · `CARD_PAYMENT` · `INSTALLMENT` · `ADJUSTMENT` · **`REFUND`** · `IMPORT` |
 | estimated | BIT(1) | NOT NULL, DEFAULT 0 | 「예상 금액」 표시. 확정 시 실제 금액으로 고쳐야 함을 알린다 |
 | recurring_id | BIGINT | NULL | 자동 기록 출처 |
 | occurrence_date | DATE | NULL | 그 회차의 예정일 |
@@ -217,6 +217,8 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 5. `source='CARD_PAYMENT'`는 반드시 `type='TRANSFER'`다 — 카드 대금이 지출로 새는 유일한 구멍을 여기서 막는다
 6. `fx_currency`가 있으면 `fx_amount`·`fx_rate`도 **셋 다 NOT NULL**이다. 셋 중 하나만 있는 상태를 만들지 않는다 — 환산 근거가 반쪽이면 나중에 검증할 수 없다
 7. `amount`는 저장 시 `round(fx_amount × fx_rate)`로 계산하되 **저장 후에는 독립적인 값이다.** 거래를 수정하면 다시 계산하지만, 환율이 나중에 갱신돼도 과거 거래는 그대로다
+8. `source='REFUND'`인 행은 **원 거래의 카테고리를 물려받는다.** 지출을 상쇄하는 줄은 유형상 수입이지만 「그 카테고리의 지출이 줄었다」로 읽혀야 하기 때문이다 — 이 한 줄만은 카테고리 흐름 검사(`LDG-ERR-005`)를 지나간다. 사람이 고른 값이 아니라 원 거래에서 따라온 값이다
+9. `month_start_day`는 DB가 `TINYINT`다. 엔티티의 `int`를 그대로 두면 Hibernate가 `INTEGER`로 매핑해 **`validate`가 기동 시점에 깨진다** — `@JdbcTypeCode(SqlTypes.TINYINT)`를 붙인다(#1259에서 실제로 겪었다)
 
 ### 3.6 ledger_tag · ledger_transaction_tag
 
