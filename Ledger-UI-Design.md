@@ -45,8 +45,10 @@
 
 `Sidebar.tsx`. **224px 폭에 4칸을 넣으면 아이콘과 라벨이 눌린다**(3칸에서 이미 gap을 6→5px로 줄인 주석이 있다).
 
-- 트리거: `flex w-full items-center gap-2 h-9 rounded-lg bg-muted pl-2.5 pr-2 text-[13px] font-medium` + 현재 워크스페이스 아이콘·라벨 + `ChevronsUpDown`(size-3.5). `aria-haspopup`/`aria-expanded`
+- 트리거: `flex w-full items-center gap-2 h-9 rounded-lg bg-muted pl-2.5 pr-2 text-[13px] font-medium` + 현재 워크스페이스 아이콘·라벨 + `ChevronsUpDown`(size-3.5). `aria-haspopup`/`aria-expanded`는 base-ui가 붙인다
+- **트리거의 접근성 이름이 「지금 어디인지」를 말한다**: `워크스페이스 전환 — 현재 가계부`. 세그먼트 시절의 `aria-current`는 버튼이 하나로 줄면서 사라졌다 — 라벨만 읽으면 그게 현재 위치인지 이동 대상인지 알 수 없다
 - 팝오버는 기존 `ui/menu.tsx`를 쓴다. 항목 4개 + 구분선 + 「선택 화면으로」(`/select`). 현재 워크스페이스에 `Check`(size-3.5)
+  - `Menu`에 `align`·`popupClassName` 선택 prop과 `MenuSeparator`가 더해졌다(기본값 유지 — 기존 사용처는 그대로). 팝업 폭 `w-52`는 사이드바 `w-56`에서 패딩 `p-2`를 뺀 값이라 트리거와 정확히 맞는다
 - 판정은 **경로 하나로만**: `isLedgerWorkspace(pathname)` = `/ledger` 또는 `/ledger/` 시작
 - `goToLedger()`는 기존 `goToTravel/goToDaily/goToLinks`와 같은 형태
 
@@ -70,6 +72,9 @@
 ## 3. 라우트
 
 `router.tsx`의 `<PrivateRoute>` → `<AppLayout>` 안, 기존 `/travel`·`/links` 블록과 같은 방식(`lazy()` + `<Suspense fallback={<RouteFallback />}>`). `routeImports.ts`에 `importLedger*` 추가. 아직 없는 하위 경로는 `<Route path="/ledger/*" element={<Navigate to="/ledger" replace />} />`로 받는다(여행 선례).
+
+> ⚠️ **폴백만 두면 안 된다 — `/ledger` 자체에 착지점이 있어야 한다.** React Router의 splat은 부모 경로 자신도 잡으므로(`/ledger/*`가 `/ledger`에 매칭), `/ledger` 라우트가 없으면 **같은 경로로 되돌리는 리다이렉트가 반복된다**. 여행에는 `/travel`(`TravelHomePage`)이 이미 있어 드러나지 않았다.
+> 그래서 진입 동선(#1258)에서 `/ledger` 껍데기(`LedgerDashboardPage`)를 함께 세웠다 — 링크 진입 동선(#1250)이 `LinkListPage` 껍데기를 세운 것과 같은 처리다. 본문은 #1259~#1261에서 이 자리에 붙는다.
 
 | 화면 | 경로 | 슬라이스 |
 |---|---|---|
