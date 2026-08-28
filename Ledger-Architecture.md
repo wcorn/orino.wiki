@@ -8,7 +8,7 @@
 
 | | 늘어나는 것 |
 |---|---|
-| BE | 패키지 1 (`planner/ledger`) · 테이블 **20** · 스케줄러 **3** |
+| BE | 패키지 1 (`planner/ledger`) · 테이블 **21** · 스케줄러 **3** |
 | FE | `features/ledger` · `pages/ledger` 11화면 · 라우트 12 |
 | Infra | **없음.** 새 Deployment·Service·Secret·외부 API 없음 |
 

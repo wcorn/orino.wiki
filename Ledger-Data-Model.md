@@ -39,10 +39,10 @@ ledger_transaction 1 ──< ledger_transaction (refund_of / adjustment_of 자�
 | 슬라이스 | 테이블 |
 |---|---|
 | **v1** (7) | `ledger_settings` · `ledger_asset_group` · `ledger_asset` · `ledger_category` · `ledger_tag` · `ledger_transaction` · `ledger_transaction_tag` |
-| **v1.5** (8) | `ledger_statement` · `ledger_installment` · `ledger_installment_round` · `ledger_recurring` · `ledger_recurring_override` · `ledger_recurring_amount_history` · `ledger_budget` · `ledger_budget_category` |
-| **v2** (5) | `ledger_point` · `ledger_auto_rule` · `ledger_import_batch` · `ledger_import_preset` · `ledger_transaction_template` |
+| **v1.5** (9) | `ledger_statement` · `ledger_installment` · `ledger_installment_round` · `ledger_recurring` · `ledger_recurring_override` · `ledger_recurring_amount_history` · `ledger_budget` · `ledger_budget_category` · `ledger_transaction_template` |
+| **v2** (5) | `ledger_point` · `ledger_auto_rule` · `ledger_import_batch` · `ledger_import_preset` · `ledger_transaction_receipt` |
 
-총 **20개 테이블**. 링크 모듈(5개)과 규모가 다르다.
+총 **21개 테이블**. 링크 모듈(5개)과 규모가 다르다.
 
 ## 2. 핵심 설계 결정 셋
 
@@ -381,6 +381,18 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 
 > `period_start`/`period_end`를 **저장한다.** `month_start_day`를 나중에 바꾸면 과거 예산의 구간이 소급해서 달라지는데, 그러면 "지난달 같은 시점 대비"가 거짓말이 된다.
 
+### 4.7 ledger_transaction_template — 빠른 입력 (`LDG-013`)
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| id / member_id | BIGINT | |
+| name | VARCHAR(60) | `출근 커피` |
+| tx_type / amount / asset_id / category_id | | 기록할 값 |
+| use_count | INT | 많이 쓴 순으로 대시보드 칩에 노출 |
+| display_order | INT | |
+
+대시보드의 「빠른 입력」 칩이 이 표를 읽는다. **한 번 눌러 오늘 날짜로 기록**한다.
+
 ## 5. 테이블 (v2)
 
 ### 5.1 ledger_point — 자산이 아니다
@@ -427,16 +439,26 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | mapping_json | TEXT | `@JdbcTypeCode(LONGVARCHAR)` — **`@Lob` 금지** |
 | sign_rule / date_format / thousand_sep | VARCHAR | 부호 규칙·날짜 형식·천 단위 |
 
-### 5.4 ledger_transaction_template
+### 5.4 ledger_transaction_receipt — 영수증 첨부 (`LDG-016`)
 
-빠른 입력 템플릿(`LDG-013`). 이름 · 금액 · 자산 · 카테고리 · 사용 횟수.
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| id / transaction_id | BIGINT | 거래 1건에 다중 첨부 |
+| object_key | VARCHAR(255) | MinIO 오브젝트 키 |
+| content_type / byte_size | VARCHAR / BIGINT | |
+| display_order | INT | |
+| created_at | DATETIME(6) | |
+
+**일상기록(Lifelog)의 MinIO 업로드 경로를 그대로 재사용한다.** 새 저장소를 만들지 않는다.
+
+> 거래를 소프트 삭제해도 오브젝트는 즉시 지우지 않는다 — 되돌리기가 가능해야 하기 때문이다([확정 명세 §14](Ledger-Spec)). 정리는 보존 배치가 맡는다(`VisitRetentionScheduler` 선례).
 
 ## 6. 마이그레이션 순서와 롤백
 
 | 파일 | 슬라이스 | 내용 |
 |---|---|---|
 | `057-create-ledger-core.yaml` | v1 | 7개 테이블 + 기본 카테고리 프리셋 seed |
-| `058-create-ledger-card-recurring.yaml` | v1.5 | 8개 테이블 + `ledger_asset` 신용카드 컬럼 |
+| `058-create-ledger-card-recurring.yaml` | v1.5 | 9개 테이블 + `ledger_asset` 신용카드 컬럼 |
 | `059-create-ledger-import-point.yaml` | v2 | 5개 테이블 + `ledger_category` 속성 컬럼 |
 
 - **v1 changeset에 신용카드 컬럼을 미리 넣지 않는다.** Hibernate `validate`가 통과하는 최소 집합만 각 단계에 넣는다
