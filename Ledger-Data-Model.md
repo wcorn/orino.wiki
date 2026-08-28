@@ -311,6 +311,7 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | freq_month | TINYINT | NULL | 매년 M월 |
 | business_day_policy | VARCHAR(20) | NOT NULL, DEFAULT `AS_IS` | `AS_IS` · `PREV` · `NEXT`. **한국 공휴일 기준** |
 | start_date / end_date | DATE | | `end_date` NULL = 무기한(점검 신호 ④) |
+| posting_from | DATE | NOT NULL | **자동 기록의 하한.** 등록 시점에 `max(start_date, 오늘)`로 박는다 |
 | paused_from / paused_to | DATE | NULL | 일시 정지 구간 |
 | status | VARCHAR(20) | NOT NULL | `ACTIVE` · `PAUSED` · `ENDED` |
 | ended_on | DATE | NULL | 해지일. **소급 해지 가능** |
@@ -324,6 +325,12 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | insurance_kind | VARCHAR(20) | NULL | 실손·종신·정기·자동차·연금·기타 |
 
 인덱스: `idx_ledger_recurring_member_status (member_id, status)`
+
+> `posting_from`을 **`created_at`으로 갈음하지 않는다.** 감사 메타데이터는 시간대·감사 설정이
+> 바뀌면 함께 흔들리는데, 「언제부터 적기 시작하는가」는 그런 값에 기대선 안 되는 도메인 값이다.
+> `start_date`는 「언제부터 쓰던 구독인가」이고 `posting_from`은 「언제부터 우리가 적는가」다 —
+> 과거 시작일로 새 항목을 만들었다고 지난 여섯 달치가 쏟아지면 원장이 오염된다([확정 명세 §6.3](Ledger-Spec)).
+> 보험 속성은 v2다. 값이 생기기 전에 컬럼을 세워 두면 아무것도 말해 주지 않는다.
 
 ### 4.4 ledger_recurring_override — 손댄 회차만
 
