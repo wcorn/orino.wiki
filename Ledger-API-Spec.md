@@ -28,7 +28,8 @@
 | `LDG-ERR-017` | 이미 되돌린 가져오기 배치 | 409 |
 | `LDG-ERR-018` | 가져오기 파일 형식·매핑 오류 | 400 |
 | `LDG-ERR-019` | 체크카드에 연결 계좌가 없다 | 400 |
-| `LDG-ERR-020` | 지원하지 않는 통화 (차기) | 400 |
+| `LDG-ERR-020` | ECB 고시에 없는 통화 | 400 |
+| `LDG-ERR-021` | 외화 3필드 중 일부만 왔다 (`fx_currency`·`fx_amount`·`fx_rate`) | 400 |
 
 ## 1. 요약 — `/select` 카드와 대시보드
 
@@ -155,13 +156,33 @@
   "assetId": 3, "categoryId": 21, "title": "스타벅스 역삼",
   "memo": null, "tags": ["회사"],
   "installment": { "months": 6, "interestFree": true },
-  "tripId": null
+  "fx": null
 }
 ```
 
 - `occurredOn`이 **미래면 `status='SCHEDULED'`로 저장**하고 응답에 `"savedAs": "SCHEDULED"`를 담는다. 화면은 그 사실을 알려준다
 - `categoryId`는 **생략 가능**(미분류)
 - `type='TRANSFER'`면 `counterAssetId` 필수
+
+**외화 거래** — `amount`를 보내지 않고 `fx`를 보낸다. 서버가 `round(fx.amount × rate)`로 `amount`를 확정한다.
+
+```json
+{ "type": "EXPENSE", "occurredOn": "2026-10-25", "assetId": 3, "categoryId": 21,
+  "title": "이치란 라멘",
+  "fx": { "currency": "JPY", "amount": 1280.00, "rate": null } }
+→ 201 { "amount": 12160, "fx": { "currency": "JPY", "amount": 1280.00, "rate": 9.5000 } }
+```
+
+- `fx.rate`가 `null`이면 **거래일의 ECB 고시로 서버가 채우고, 그 값을 거래에 고정한다.** 조회 시점으로 재계산하지 않는다 — 재계산하면 과거 지출액이 매일 바뀐다
+- **환율을 못 가져와도 400을 내지 않는다.** `fx.rate`를 직접 보내면 그대로 쓰고, 그것도 없으면 `amount`만 보내 원화 거래로 적는다. 기록을 막느니 근거가 약한 채로 남긴다
+- 수정 시 `fx`를 바꾸면 `amount`가 다시 계산된다. 카드사가 실제 적용한 환율이 청구서에 찍힌 뒤 고치는 정상 경로다
+- 응답의 `fx`는 **표시용**이다. 통계·예산·잔액은 전부 `amount`로만 집계한다
+
+### 3.1 환율 조회
+
+`GET /api/ledger/fx/rate?currency=JPY&on=2026-10-25` → `{ "currency": "JPY", "rate": 9.5000, "referenceDate": "2026-10-24", "source": "ECB" }`
+
+기존 `ExchangeRateService`(`planner/travel/tools`)를 조회 용도로 참조한다. **새 외부 API를 들이지 않는다**([D-3](Ledger-Open-Items)).
 
 ## 4. 예정
 

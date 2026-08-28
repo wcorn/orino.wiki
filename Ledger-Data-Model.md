@@ -2,7 +2,7 @@
 
 > [확정 명세](Ledger-Spec) · [아키텍처](Ledger-Architecture) · [API 설계](Ledger-API-Spec) · [결정 기록](Ledger-Open-Items)
 >
-> Liquibase: `057-create-ledger-core.yaml`(v1) · `058-create-ledger-card-recurring.yaml`(v1.5) · `059-create-ledger-import-point.yaml`(v2). 현행 최신은 `056-create-shortlink-visit-tables.yaml`.
+> Liquibase: `057-create-ledger-core.yaml`(v1, **외화 컬럼 포함**) · `058-create-ledger-card-recurring.yaml`(v1.5) · `059-create-ledger-import-point.yaml`(v2). 현행 최신은 `056-create-shortlink-visit-tables.yaml`.
 > 컨벤션: 불리언은 **`BIT(1)`**, 상태값은 `VARCHAR` enum, 시각은 엔티티 `Instant` / DB `DATETIME(6)`, 날짜는 `LocalDate` / `DATE`. 긴 텍스트는 `@JdbcTypeCode(LONGVARCHAR)`(`@Lob` 금지 — [DB 마이그레이션](DB-Migration)). 단일 사용자지만 기존 도메인대로 **`member_id` 스코프를 포함**한다.
 
 ## 0. 금액 타입 — 원 단위 `BIGINT`
@@ -10,7 +10,8 @@
 **모든 원화 금액은 `BIGINT`(원 단위 정수)다.** `DECIMAL`도 `DOUBLE`도 쓰지 않는다.
 
 - 원화에 소수점이 없다. 부동소수는 합계를 반복하면 1원씩 어긋나는데, [확정 명세 §14](Ledger-Spec)의 「정합성 최우선」이 그걸 허용하지 않는다
-- 외화만 예외 — `fx_amount DECIMAL(18,2)` · `fx_rate DECIMAL(18,6)`. **원장에 남는 값은 언제나 원화 환산액(`amount`)이고**, 외화는 그 근거로 함께 보관한다([확정 명세 §11](Ledger-Spec))
+- 외화만 예외 — `fx_amount DECIMAL(18,2)` · `fx_rate DECIMAL(18,6)`. **원장에 남는 값은 언제나 원화 환산액(`amount`)이고**, 외화는 그 근거로 함께 보관한다([확정 명세 §11.1](Ledger-Spec))
+- **집계는 `amount`만 읽는다.** `fx_*`를 읽는 통계·예산·잔액 질의는 하나도 없다 — 있으면 설계가 틀어진 신호다
 
 ## 1. ERD
 
@@ -193,10 +194,10 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | installment_id | BIGINT | NULL | 할부 원 거래 |
 | refund_of_id | BIGINT | NULL | 상쇄 대상 원 거래(§4.3) |
 | import_batch_id | BIGINT | NULL | 가져오기 배치 |
-| trip_id | BIGINT | NULL | 여행 연결 (차기) |
-| fx_currency | CHAR(3) | NULL | `JPY` · `USD` (차기) |
-| fx_amount | DECIMAL(18,2) | NULL | 외화 금액 (차기) |
-| fx_rate | DECIMAL(18,6) | NULL | 적용 환율 (차기) |
+| trip_id | BIGINT | NULL | 여행 연결 (차기 — [D-9](Ledger-Open-Items)) |
+| fx_currency | CHAR(3) | NULL | 통화 코드. NULL이면 원화 거래 |
+| fx_amount | DECIMAL(18,2) | NULL | 외화 금액 |
+| fx_rate | DECIMAL(18,6) | NULL | **거래 시점에 고정된 환율.** 조회 시점으로 재계산하지 않는다 |
 | created_at / updated_at | DATETIME(6) | NOT NULL | |
 | deleted_at | DATETIME(6) | NULL | 소프트 삭제(되돌리기용) |
 
@@ -214,6 +215,8 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 3. `status='SCHEDULED'`는 **잔액에 반영되지 않는다.** 예상 잔액에만 들어간다
 4. `occurred_on > 오늘` 이면 저장 시 `status='SCHEDULED'`로 강제한다([확정 명세 §4.2](Ledger-Spec))
 5. `source='CARD_PAYMENT'`는 반드시 `type='TRANSFER'`다 — 카드 대금이 지출로 새는 유일한 구멍을 여기서 막는다
+6. `fx_currency`가 있으면 `fx_amount`·`fx_rate`도 **셋 다 NOT NULL**이다. 셋 중 하나만 있는 상태를 만들지 않는다 — 환산 근거가 반쪽이면 나중에 검증할 수 없다
+7. `amount`는 저장 시 `round(fx_amount × fx_rate)`로 계산하되 **저장 후에는 독립적인 값이다.** 거래를 수정하면 다시 계산하지만, 환율이 나중에 갱신돼도 과거 거래는 그대로다
 
 ### 3.6 ledger_tag · ledger_transaction_tag
 
@@ -437,5 +440,5 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | `059-create-ledger-import-point.yaml` | v2 | 5개 테이블 + `ledger_category` 속성 컬럼 |
 
 - **v1 changeset에 신용카드 컬럼을 미리 넣지 않는다.** Hibernate `validate`가 통과하는 최소 집합만 각 단계에 넣는다
-- `ledger_transaction`의 `trip_id`·`fx_*`는 **차기 changeset**으로 미룬다. 컬럼만 서 있고 값이 없는 상태를 만들지 않는다 → [D-9](Ledger-Open-Items)
+- `ledger_transaction`의 `fx_currency`·`fx_amount`·`fx_rate`는 **`057`에 함께 넣는다**([D-9](Ledger-Open-Items) 결정). `trip_id`만 차기 changeset으로 미룬다 — 컬럼만 서 있고 값이 없는 상태를 만들지 않는다
 - FK는 걸되 `ON DELETE`를 쓰지 않는다 — 원장은 지우지 않고 상쇄하기 때문에 캐스케이드가 발동할 일이 없어야 한다

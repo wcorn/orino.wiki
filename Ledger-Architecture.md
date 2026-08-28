@@ -14,7 +14,7 @@
 
 **늘어나지 않는 것이 더 중요하다.**
 
-- **외부 유료 API 0.** 공휴일은 `HolidayQueryService`(플래너), 환율은 `EcbRatesClient`(여행/도구)를 그대로 쓴다. [비용 관리 Epic #1148](https://github.com/wcorn/orino/issues/1148)이 세운 하드캡에 새 항목이 붙지 않는다
+- **외부 유료 API 0.** 공휴일은 `HolidayQueryService`(플래너), 환율은 `ExchangeRateService`·`EcbRatesClient`(여행/도구)를 그대로 쓴다 — ECB 고시는 무료다. [비용 관리 Epic #1148](https://github.com/wcorn/orino/issues/1148)이 세운 하드캡에 새 항목이 붙지 않는다
 - **비인증 공개 표면 0.** 링크(`s.orino.dev`)와 달리 가계부는 전부 JWT 뒤에 있다. [보안 위협 모델](Security-Model)에 새 표면을 추가하지 않는다
 - **파일 저장소 0** — v1~v1.5 기준. 영수증 첨부(`LDG-016`, v2)에서만 MinIO를 쓰고, 일상기록의 업로드 경로를 그대로 재사용한다
 
@@ -44,7 +44,9 @@ fe/src/features/ledger/{api,hooks,lib,components,queryKeys.ts}
 fe/src/pages/ledger/*.tsx     11개
 ```
 
-`lib/`에 도메인 계산이 모인다 — `money.ts`(표기) · `period.ts`(월 시작일·영업일) · `recurrence.ts`(주기 전개) · `statement.ts`(산식) · `balance.ts`(예상 잔액).
+`lib/`에 도메인 계산이 모인다 — `money.ts`(표기·외화 환산 표시) · `period.ts`(월 시작일·영업일) · `recurrence.ts`(주기 전개) · `statement.ts`(산식) · `balance.ts`(예상 잔액).
+
+> **외화 환산액은 서버가 확정한다.** FE는 입력 중 미리보기(`≈ 12,160원`)만 그리고, 저장 후 표시는 응답의 `amount`를 쓴다([D-13](Ledger-Open-Items)).
 
 > **`recurrence`·`statement`·`balance`는 BE에도 같은 계산이 있다.** FE는 **표시용 재계산**만 하고 **판정은 BE 값을 쓴다** — 두 구현이 어긋나면 화면과 원장이 다른 말을 한다 → [D-13](Ledger-Open-Items)
 
