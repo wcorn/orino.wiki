@@ -58,6 +58,24 @@ kubectl get sts -n monitoring thanos-compactor -o jsonpath='{.spec.template.spec
 | longhorn `daily-backup` | RecurringJob cron | `0 4 * * *` (retain 7) | `longhorn/` | ✅ |
 | mysql-backup | CronJob schedule | `0 4 * * *` | `mysql/values.yaml` | ✅ |
 
+### 애플리케이션 배치 (`orino-app-api`)
+
+`@Scheduled`로 도는 것들. **AWS S3가 아니라 자체 호스팅 MinIO**라 요청 과금은 없지만,
+외부 저장소를 주기적으로 훑는 루프는 세어 둔다.
+
+| 배치 | cron (KST) | 무엇을 하나 | 저장소 |
+|---|---|---|:--:|
+| `VisitRetentionScheduler` | `0 30 3 * * *` | 원시 방문 90일 정리 | ❌ 로컬 MySQL |
+| **`LedgerReceiptRetentionScheduler`** | **`0 50 3 * * *`** | **고아 영수증 오브젝트 회수** | **⚠️ MinIO LIST + DELETE** |
+| `StatementCycleScheduler` | `0 10 4 * * *` | 카드 사이클 확정·다음 청구서 개설 | ❌ 로컬 MySQL |
+| `RecurringPostingScheduler` | `0 0 * * * *` | 정기 항목 자동 기록 | ❌ 로컬 MySQL |
+| `ScheduledPromotionScheduler` | `0 0 * * * *` | 직접 예약 → 확정 승격 | ❌ 로컬 MySQL |
+
+`LedgerReceiptRetentionScheduler`가 이 표에 있는 유일한 이유는 **버킷을 통째로 훑기
+때문**이다(`ledger/receipts/` prefix, 페이지당 1000키). 영수증이 수만 장이 되면 하루 한 번의
+LIST가 여러 페이지가 되므로, 그때는 「마지막으로 훑은 지점」을 기억하는 방식을 고민한다 —
+지금 규모(수백 장)에서는 한 페이지로 끝난다.
+
 ### 도는데 S3는 안 두드리는 것 (오해 방지)
 
 | 컴포넌트 | 설정 | 현재값 | 왜 무해한가 |
