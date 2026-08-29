@@ -402,12 +402,28 @@
 ```json
 {
   "perspective": "SPEND",
-  "total": 1240000,
-  "perspectiveDiff": { "other": "BILLING", "otherTotal": 1092000, "diff": -148000,
-                       "reason": "할부 때문" },
-  "byCategory": [ … ], "byAsset": [ … ], "fixedVsVariable": { … }
+  "total": 1022000,
+  "perspectiveDiff": { "other": "BILLING", "otherTotal": 542000, "diff": -480000,
+                       "reason": "할부와 카드 사이클 경계 때문" },
+  "byCategory": [ … ], "byAsset": [ … ],
+  "fixedVsVariable": { "fixed": 542000, "variable": 180000, "unclassified": 300000 },
+  "monthly": [ { "month": "2026-08", "expense": 1022000, "income": 3000000,
+                 "fixed": 542000, "variable": 180000, "unclassified": 300000,
+                 "netWorth": null } ],
+  "settlement": { "year": 2026, "income": 3000000, "expense": 522000,
+                  "savingRate": 0.826, "highestMonth": "2026-08", "lowestMonth": "2026-08" }
 }
 ```
+
+- **`total`과 그것을 나눠 갖는 목록은 모두 같은 관점이다** — `byCategory`·`byAsset`·
+  `fixedVsVariable`. 하나만 소비 기준으로 두면 합계에 없는 돈이 비율을 차지한다
+- `reason`은 벌어지지 않으면 `null`이다. **원인이 둘이면 둘 다 적는다**
+- `monthly[].unclassified`를 **빼지 않는다**: `fixed + variable + unclassified = expense`.
+  빼면 화면 막대가 그 달 지출보다 짧아지고 왜 짧은지는 응답 어디에도 없다
+- `monthly`·`settlement`는 **관점을 따르지 않는다**(항상 쓴 날 기준) — 달마다 카드 사이클로
+  흔들리면 습관이 안 보인다
+- `savingRate`는 수입이 없으면 `null`이다. 0은 「하나도 못 모았다」로 읽힌다
+- `netWorth`는 아직 오지 않은 달에 `null`이다. 0으로 채우면 「자산이 0원이었다」가 된다
 
 > **청구서·예정·예상 잔액 API는 `perspective` 파라미터를 받지 않는다.** 항상 청구 기준이다([확정 명세 §10.1](Ledger-Spec)).
 
