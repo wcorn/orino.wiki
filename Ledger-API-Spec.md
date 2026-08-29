@@ -217,17 +217,49 @@
 
 ```json
 {
-  "stats": { "outflow30": 1159300, "income30": 3850000,
+  "from": "2026-08-29", "to": "2026-09-28", "days": 30,
+  "stats": { "outflow": 1159300, "income": 3850000,
+             "currentBalance": 3000000, "expectedBalance": 5690700,
              "minBalance": { "amount": 340700, "date": "2026-09-25",
-                             "reason": "청약 이체 직후" },
-             "count": 14, "byKind": { "RECURRING": 9, "ONE_OFF": 2, "CARD": 2, "INSTALLMENT": 1 } },
+                             "reason": "청약 이체" },
+             "count": 14,
+             "byKind": { "RECURRING": 9, "ONE_OFF": 2, "CARD_PAYMENT": 2, "INSTALLMENT": 1 } },
   "items": [
     { "kind": "CARD_PAYMENT", "statementId": 7, "date": "2026-09-14", "dday": 17,
-      "title": "카드 대금 · 신한 Deep Dream", "amount": 842000,
-      "isTransfer": true, "assetName": "국민은행 급여통장" }
+      "title": "카드 대금 · 신한 Deep Dream", "amount": 842000, "flow": "TRANSFER",
+      "isTransfer": true, "overdue": false, "estimated": false,
+      "categoryId": null, "assetId": 3, "assetName": "국민은행 급여통장" }
   ]
 }
 ```
+
+> **`currentBalance`·`expectedBalance`·`minBalance`는 「쓸 수 있는 돈」 기준이고 저축을 뺀다.**
+> [확정 명세 §8.4](Ledger-Spec)의 산식이 이체를 빼는 이유가 여기 있다 — 청약으로 옮긴 돈은
+> 총자산에 남지만 이번 달 쓸 수 있는 돈은 아니다. 저축까지 넣으면 계좌 간 이체가 늘 상쇄돼
+> 「청약 이체 직후 바닥」이 영원히 보이지 않는다.
+>
+> **집계 중(`COLLECTING`) 청구서도 카드 결제 예정에 들어간다.** 마감된 것만 세면
+> 「이번 달 카드값」이 통째로 빠진다.
+>
+> **카드로 나가는 정기 회차는 예상 잔액을 줄이지 않는다.** 그 돈은 결제일에 카드 대금으로
+> 한 번에 빠진다 — 여기서도 빼면 같은 돈이 두 번 나간다. 같은 이유로 이미 청구서에 붙은
+> 할부 회차는 「할부 잔여」에서 빠진다.
+
+`GET /transactions/calendar?month=2026-08` (`LDG-021`)
+
+```json
+{ "month": "2026-08", "todayLine": "2026-08-29",
+  "days": [ { "date": "2026-08-29", "income": 0, "expense": 480000,
+              "scheduledIncome": 0, "scheduledExpense": 0, "scheduledTransfer": 0 } ] }
+```
+
+**과거는 확정, 미래는 예정**을 따로 담는다 — 한 칸에 합치면 화면이 연하게 그릴 수 없다.
+예정 쪽은 `GET /upcoming`과 **같은 4출처**에서 온다: 직접 예약만 세면 예정 목록에는 있는
+카드 대금이 캘린더에는 없게 되고, **두 화면이 서로 다른 말을 하는 것**이 이 모듈에서 가장
+나쁜 종류의 버그다. 구간은 달력 그대로이고 월 시작일 설정을 적용하지 않는다.
+
+**지난 회차는 예정으로 그리지 않는다.** 지난 회차는 셋 중 하나다 — 적혔으면 원장에 있고,
+안 적혔으면 건너뛰었거나 되돌렸거나 미납이다. 앞의 둘은 안 보여야 하고 미납만 따로 붙는다.
 
 ## 5. 카드 · 청구서
 
@@ -335,6 +367,7 @@
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET/PUT | `/api/ledger/budget?period=2026-08` | 월·카테고리 예산 + 진행률 + 하루 사용 가능액 |
+
 | GET | `/api/ledger/stats?period=&perspective=&excludeTrip=` | 카테고리·자산별·고정/변동·연간 |
 | GET | `/api/ledger/stats/search` | 복합 검색 (기간·금액 범위·태그·내용) |
 | GET | `/api/ledger/export?from=&to=&format=csv\|xlsx` | 내보내기 |
@@ -342,6 +375,27 @@
 | GET/POST/PATCH/DELETE | `/api/ledger/categories` | 카테고리 (통합 포함) |
 | GET/POST/DELETE | `/api/ledger/auto-rules` | 자동 분류 규칙 (v2) |
 | GET/POST | `/api/ledger/points` | 포인트 (v2) |
+
+`GET /budget` 응답 발췌
+
+```json
+{ "period": "2026-08", "periodStart": "2026-08-01", "periodEnd": "2026-08-31",
+  "totalAmount": 2000000, "fixedCostTotal": 17000, "spendable": 1983000,
+  "spent": 480000, "scheduled": 120000, "remaining": 1400000,
+  "daysLeft": 3, "dailyAllowance": 466666,
+  "categories": [ { "categoryId": 4, "name": "식비", "amount": 800000,
+                    "spent": 480000, "scheduled": 0 } ] }
+```
+
+**게이지는 2단이다**([확정 명세 §8.2](Ledger-Spec)) — `spent`가 진한 부분, `scheduled`가 연한 부분.
+`scheduled`는 **`GET /upcoming`과 같은 4출처**에서 오되 **지출만** 센다: 직접 예약만 세면 정기
+항목이 통째로 빠지고, 카드 대금·할부는 이체라 소비 축에 들어가지 않는다.
+
+`PUT`은 **통째로 갈아 끼운다** — 보낸 카테고리 목록이 곧 그 달의 전부다. 「보낸 것만 바꾼다」로
+두면 화면에서 지운 한도가 남아 사람이 고칠 수 없는 값이 된다.
+
+`period`를 생략하면 오늘이 속한 구간이다. 예산을 세우지 않은 달도 200을 주고 `totalAmount: 0`에
+쓴 돈만 채워 내린다 — 「예산이 없다」가 조회 실패일 이유가 없다.
 
 `GET /stats` — 관점 전환 시 **차이 금액을 서버가 계산해 내려준다**
 
