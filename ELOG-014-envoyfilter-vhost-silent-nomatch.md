@@ -83,15 +83,50 @@ vhost api.orino.dev:443   per_filter: []                                        
 
 ## 4. 결과 (After)
 
-- 매치가 되어 `api.orino.dev:443` vhost의 `per_filter`에 토큰 버킷이 실제로 붙는다
+머지 → ArgoCD 동기화(`fef7d89`) 후 **두 게이트웨이 파드 모두**에서 확인했다.
+
+```
+[https.443.https.orino-gateway.istio-ingress] vhost api.orino.dev:443
+   vhost per_filter : []
+   route per_filter : ['envoy.filters.http.cors',
+                       'envoy.filters.http.local_ratelimit']  ← 토큰 600
+```
+
 - 제한값이 **근거를 가진 수**가 되었다(실측 246 → 600). 파일 안에 그 숫자를 주석으로 남겨, 다음에 조정할 때 다시 재지 않아도 되게 했다
-- 게이트웨이 파드가 2개라 버킷도 2개다. 전체 상한은 분당 1,200이다
+- 게이트웨이 파드가 2개라 버킷도 2개다
+
+### 확인하다가 두 번째로 속을 뻔했다 — vhost가 아니라 route에 붙는다
+
+`vhost`의 `per_filter`만 보고 **「여전히 비어 있다, 안 붙었다」고 오진할 뻔했다.** 실제로는 비어 있는 것이 정상이다.
+
+| `applyTo` | 설정이 붙는 자리 |
+|---|---|
+| `VIRTUAL_HOST` | `virtual_hosts[].typed_per_filter_config` |
+| **`HTTP_ROUTE`** (이 필터가 쓰는 것) | **`virtual_hosts[].routes[].typed_per_filter_config`** |
+
+Envoy는 route 레벨 설정도 그대로 적용하므로 동작에는 차이가 없다. 하지만 **확인할 때 보는 자리가 다르다** — 원인 분석에서 인용한 config_dump가 `vhost ... per_filter: []`와 `route ... per_filter: [cors]`를 나란히 보여준 것이 바로 이 구분이었고, 고친 뒤에는 그 route 줄에 `local_ratelimit`이 **더해진다.**
+
+그래서 확인 명령은 vhost가 아니라 route까지 내려가야 한다.
+
+```bash
+kubectl exec -n istio-ingress <gateway-pod> -c istio-proxy -- \
+  curl -s "localhost:15000/config_dump?resource=dynamic_route_configs" \
+  | jq '.configs[].route_config.virtual_hosts[]
+        | select(.name | startswith("api.orino.dev"))
+        | .routes[].typed_per_filter_config | keys'
+```
+
+### 덤으로 드러난 것 — 버킷은 route마다다
+
+`s.orino.dev`는 route가 4개라 **300짜리 버킷이 4개** 붙어 있다(`api.orino.dev`는 route가 1개라 600 하나다). `ratelimit-shortlink`의 주석은 「vhost 전체가 나눠 쓰는 버킷」이라고 적고 있는데, **route가 여럿인 vhost에서는 사실과 다르다.** 동작상 위험은 없지만(제한이 느슨해지는 방향) 주석은 고쳐야 한다.
 
 ## 5. 교훈 / 후속
 
 **「필터가 보인다」와 「필터가 적용됐다」는 다른 말이다.** EnvoyFilter는 매치 실패를 알려주지 않으므로, 확인은 렌더링(`helm template`)이 아니라 **적용 결과**(`config_dump`의 `per_filter`)로 해야 한다. 렌더링은 vhost 이름이 틀렸는지 알려주지 못한다.
 
 **피크값만 보고 임계를 정하면 공격 트래픽에 맞춰 제한을 푸는 일이 생긴다.** 분당 최대 398은 스캐너였고, 사람이 쓴 양은 246이었다. 임계를 정할 땐 **응답 코드로 갈라 보고**, 필요하면 로그에서 경로까지 확인한다.
+
+**「적용 결과를 보라」는 말은 「어느 자리를 볼지 알아야 한다」까지 포함한다.** 이 건에서만 두 번 속을 뻔했다 — 처음엔 필터의 존재를 적용으로 착각했고, 확인할 때는 vhost 레벨의 빈 `per_filter`를 미적용으로 착각했다. `applyTo`가 무엇이냐에 따라 붙는 자리가 다르다.
 
 ### 남은 과제
 
