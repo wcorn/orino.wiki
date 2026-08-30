@@ -1,0 +1,108 @@
+# ELOG-014: 적용된 것처럼 보였지만 매치되지 않은 EnvoyFilter
+
+| 항목 | 내용 |
+|------|------|
+| 분류 | 🔧 트러블슈팅 |
+| 날짜 | 2026-08-31 |
+| 영역 | Infra |
+| 관련 이슈/PR | [#1248](https://github.com/wcorn/orino/issues/1248), [#1237](https://github.com/wcorn/orino/issues/1237), [#456](https://github.com/wcorn/orino/issues/456) |
+| 상태 | 해결 |
+
+## 1. 상황 (Before)
+
+`api.orino.dev`에 rate limit이 걸려 있다고 믿고 있었다. `ratelimit-be` EnvoyFilter가 배포돼 있고, 게이트웨이 config_dump에도 필터가 보였다.
+
+**한 번도 걸린 적이 없었다.** 30일간 429 응답 **0건**.
+
+#1237에서 `s.orino.dev`에 같은 필터를 붙이려다, 기존 필터가 **어디에도 적용돼 있지 않다**는 것을 발견했다.
+
+## 2. 원인 분석
+
+매치 조건이 **존재하지 않는 vhost**를 가리키고 있었다.
+
+```yaml
+routeConfiguration:
+  vhost:
+    name: api.orino.dev:80     # ← 이런 vhost가 없다
+```
+
+vhost 이름은 `<host>:<Gateway 서버 포트>`다. `orino-gateway`는 [#456](https://github.com/wcorn/orino/issues/456)에서 Cloudflare를 걷어내고 공유기가 443만 포워딩하게 된 뒤로 **443 서버 하나뿐**이라, 실제 이름은 `api.orino.dev:443`이다.
+
+**이 실패가 조용한 이유가 핵심이다.** EnvoyFilter는 매치되지 않는 패치를 경고 없이 넘어간다. 게다가 이 필터는 패치가 둘이었다:
+
+| 패치 | vhost 이름을 보는가 | 결과 |
+|---|---|---|
+| `HTTP_FILTER` (필터를 체인에 넣음) | **아니오** | 정상 적용 |
+| `HTTP_ROUTE` (토큰 버킷을 얹음) | **예** | 조용히 누락 |
+
+그래서 config_dump에 `envoy.filters.http.local_ratelimit`은 **보인다**. 토큰 버킷을 든 per-route 설정만 없다.
+
+```
+listener 0.0.0.0_443  http_filters : [envoy.filters.http.local_ratelimit, envoy.filters.http.router]   ← 있다
+vhost api.orino.dev:443   per_filter: []                                                              ← 없다
+```
+
+**필터의 존재를 보고 「적용됐다」고 판단한 것이 오진의 경로였다.**
+
+## 3. 조치
+
+`:80` → `:443` 한 줄. 다만 **한 번도 걸린 적 없는 제한을 처음 켜는 것**이라, 값을 그대로 두면 정상 사용이 막힐 수 있어 실측부터 했다.
+
+### 실측 (Prometheus, 30일)
+
+| 응답 코드 | 건수 | 비율 |
+|---|---|---|
+| **401** | 5,512 | **77.9%** |
+| 200 | 1,527 | 21.6% |
+| 그 외 | 39 | 0.5% |
+| 429 | **0** | — |
+
+`istio_requests_total`만 보면 분당 최대가 **398**이었다. 그 값에 맞춰 버킷을 키웠다면 **잘못 키웠을 것이다** — 피크 시각의 응답 코드를 보니 전부 401이었고, Loki에서 경로를 뽑으니 정체가 드러났다.
+
+```
+91  GET  /wordpress/wp/v2/posts/999999
+56  GET  /wp/wp/v2/posts/999999
+56  GET  /blog/wp/v2/posts/999999
+42  POST /wp/
+29  POST /index.php
+28  POST /blog/wp-json/batch/v1
+```
+
+**WordPress 취약점 스캐너다.** 제한이 막아야 할 트래픽이지, 맞춰 줘야 할 트래픽이 아니다.
+
+### 사람이 실제로 쓴 양 (2xx만)
+
+| 지표 | 값 |
+|---|---|
+| 분당 최대 | **246** |
+| 100 req/min을 넘은 분 | 43,200분 중 **2분** |
+| 200 req/min을 넘은 분 | **1분** |
+| p99 | 0 |
+
+**기존 값 100은 정상 사용에서 429를 냈을 값이다.** 실측 꼭대기의 2.4배인 **600**으로 잡았다 — 평소에는 절대 걸리지 않고 폭주만 막는 자리다.
+
+## 4. 결과 (After)
+
+- 매치가 되어 `api.orino.dev:443` vhost의 `per_filter`에 토큰 버킷이 실제로 붙는다
+- 제한값이 **근거를 가진 수**가 되었다(실측 246 → 600). 파일 안에 그 숫자를 주석으로 남겨, 다음에 조정할 때 다시 재지 않아도 되게 했다
+- 게이트웨이 파드가 2개라 버킷도 2개다. 전체 상한은 분당 1,200이다
+
+## 5. 교훈 / 후속
+
+**「필터가 보인다」와 「필터가 적용됐다」는 다른 말이다.** EnvoyFilter는 매치 실패를 알려주지 않으므로, 확인은 렌더링(`helm template`)이 아니라 **적용 결과**(`config_dump`의 `per_filter`)로 해야 한다. 렌더링은 vhost 이름이 틀렸는지 알려주지 못한다.
+
+**피크값만 보고 임계를 정하면 공격 트래픽에 맞춰 제한을 푸는 일이 생긴다.** 분당 최대 398은 스캐너였고, 사람이 쓴 양은 246이었다. 임계를 정할 땐 **응답 코드로 갈라 보고**, 필요하면 로그에서 경로까지 확인한다.
+
+### 남은 과제
+
+이 rate limit은 **vhost 전체가 나눠 쓰는 버킷**이다(descriptor가 없어 IP별이 아니다). 그래서 —
+
+- 스캐너 한 대가 버킷을 먹으면 정상 사용자도 함께 막힌다
+- 반대로 스캐너를 확실히 막으려고 임계를 낮추면 정상 사용이 먼저 막힌다
+
+**둘을 함께 만족시키려면 IP별 버킷(`remote_address` descriptor)이 필요하다.** 다만 XFF 신뢰 홉(`numTrustedHops`)을 틀리면 모두가 LB IP 하나로 묶여 지금보다 나빠지므로, 별도 이슈에서 판단한다.
+
+## 참고
+
+- 이 게이트웨이 설정은 ArgoCD가 동기화한다. 수동 `kubectl apply` 금지
+- [#1237](https://github.com/wcorn/orino/issues/1237)에서 추가한 `ratelimit-shortlink`는 처음부터 `:443`으로 들어갔다 — 같은 방법으로 확인한다
