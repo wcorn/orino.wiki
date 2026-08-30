@@ -370,7 +370,13 @@
 
 | GET | `/api/ledger/stats?period=&perspective=&excludeTrip=` | 카테고리·자산별·고정/변동·연간 |
 | GET | `/api/ledger/stats/search` | 복합 검색 (기간·금액 범위·태그·내용) |
-| GET | `/api/ledger/export?from=&to=&format=csv\|xlsx` | 내보내기 |
+| GET | `/api/ledger/export?from=&to=&format=csv\|xlsx` | 내보내기 — **재가져오기 가능한 형식** |
+| POST | `/api/ledger/import/analyze` | 1단계 — 머리글·표본·프리셋 |
+| POST | `/api/ledger/import/preview` | 2단계 — 중복 후보 · 형식 오류 · 자동 분류 결과 |
+| POST | `/api/ledger/import/execute` | 3단계 — 넣을 줄 번호를 받아 실행 |
+| GET | `/api/ledger/import/batches` | 가져오기 이력 (되돌린 것 포함) |
+| POST | `/api/ledger/import/batches/{id}/revert` | 배치 되돌리기 |
+| GET/POST/DELETE | `/api/ledger/import/presets` | 매핑 프리셋 (동봉 프리셋은 수정·삭제 불가) |
 | GET/PATCH | `/api/ledger/settings` | 월 시작일·기본 자산·기본 관점 |
 | GET/POST/PATCH/DELETE | `/api/ledger/categories` | 카테고리 (통합 포함) |
 | GET/POST/DELETE | `/api/ledger/auto-rules` | 자동 분류 규칙 (v2) |
@@ -428,6 +434,15 @@
 - `netWorth`는 아직 오지 않은 달에 `null`이다. 0으로 채우면 「자산이 0원이었다」가 된다
 
 > **청구서·예정·예상 잔액 API는 `perspective` 파라미터를 받지 않는다.** 항상 청구 기준이다([확정 명세 §10.1](Ledger-Spec)).
+
+**가져오기에는 `merge`가 없다.** 중복 후보는 `preview`가 `duplicateOf`로 알려줄 뿐이고,
+처리 방법은 `execute`의 `rowNumbers`에서 그 줄을 빼는 것 하나뿐이다([확정 명세 §10.3](Ledger-Spec) · `LDG-092`).
+
+- `preview`는 줄마다 `assetId`·`assetName`을 함께 내린다 — 매핑에 자산 열이 있으면 그 이름으로
+  찾고, 못 찾으면 화면에서 고른 기본 자산이 받는다. **백업을 되돌릴 때 계좌가 뭉치지 않게 하는 것**이
+  이 열의 목적이다
+- `execute`는 중복이라고 거르지 않는다. 미리보기에서 본 것과 결과가 달라지면 미리보기가 거짓말이 된다
+- 파일은 단계마다 다시 올린다. 서버에 임시 저장하지 않는다
 
 `PATCH /categories/{id}/merge`
 
