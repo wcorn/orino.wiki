@@ -128,14 +128,35 @@ kubectl exec -n istio-ingress <gateway-pod> -c istio-proxy -- \
 
 **「적용 결과를 보라」는 말은 「어느 자리를 볼지 알아야 한다」까지 포함한다.** 이 건에서만 두 번 속을 뻔했다 — 처음엔 필터의 존재를 적용으로 착각했고, 확인할 때는 vhost 레벨의 빈 `per_filter`를 미적용으로 착각했다. `applyTo`가 무엇이냐에 따라 붙는 자리가 다르다.
 
+### 세 번째로 속을 뻔한 것 — 429는 istio_requests_total에 안 잡힌다
+
+[#1301](https://github.com/wcorn/orino/issues/1301)에서 IP별 제한을 켠 뒤 **정말 걸리는지** 확인하려고 클러스터 안에서 한 파드에 700건을 몰아쳤다. 결과는 **401 475건 · 429 66건** — 제한이 확실히 걸렸다.
+
+그런데 같은 시각 Prometheus는 이렇게 답했다.
+
+```
+sum by (response_code) (increase(istio_requests_total{response_code="429"}[20m]))
+→ 시리즈 0개
+```
+
+**local_ratelimit의 429는 `istio_requests_total`에 한 줄도 남지 않는다.** 라우팅 전에 로컬 응답으로 끊기므로, 업스트림 요청 경로에 붙은 Istio 텔레메트리가 그 요청을 보지 못한다.
+
+이것이 왜 중요한가 — 이 문서 §1의 「30일간 429 **0건**」은 **필터가 안 걸렸다는 증거가 아니었다.** 걸렸어도 똑같이 0으로 보였을 것이다. 그때 진짜 증거는 config_dump였고, 다행히 그걸로 판단했다.
+
+**그래서 「사용자가 제한에 걸리고 있는가」를 지금 지표로는 알 수 없다.** Envoy 자체 카운터(`http_local_rate_limiter.rate_limited`)에는 남지만, Istio가 통계를 걸러 내보내지 않는다(게이트웨이 파드의 노출 통계가 200줄뿐이다). 관측하려면 `proxyStatsMatcher`를 열어야 한다 — 별도 이슈로 뗀다.
+
 ### 남은 과제
 
-이 rate limit은 **vhost 전체가 나눠 쓰는 버킷**이다(descriptor가 없어 IP별이 아니다). 그래서 —
+~~이 rate limit은 vhost 전체가 나눠 쓰는 버킷이다~~ — **해결됐다**([#1301](https://github.com/wcorn/orino/issues/1301)).
 
-- 스캐너 한 대가 버킷을 먹으면 정상 사용자도 함께 막힌다
-- 반대로 스캐너를 확실히 막으려고 임계를 낮추면 정상 사용이 먼저 막힌다
+`externalTrafficPolicy: Local`로 클라이언트 IP를 살리고 `remote_address` descriptor로 IP마다 버킷을 줬다. 가는 길에 걸린 것들:
 
-**둘을 함께 만족시키려면 IP별 버킷(`remote_address` descriptor)이 필요하다.** 다만 XFF 신뢰 홉(`numTrustedHops`)을 틀리면 모두가 LB IP 하나로 묶여 지금보다 나빠지므로, 별도 이슈에서 판단한다.
+- `Cluster`에서는 Envoy가 보는 「클라이언트」가 **대표 노드의 Calico IPIP 터널 주소**였다. 노드 IP도 아니었다
+- 내 맥에서 재면 **공유기 헤어핀 NAT**에 걸려 `192.168.0.1`이 나온다. 판정에 못 쓴다 — 진짜 외부 트래픽으로 재야 한다
+- 값 없는 descriptor가 IP마다 버킷을 만드는지는 **문서에 없다.** Envoy 1.37로 직접 재서(한도 3, IP 셋) 확인한 뒤에 넣었다
+- `always_consume_default_token_bucket: false`가 없으면 공유 버킷이 먼저 바닥나 나눈 의미가 사라진다
+
+**IP 로테이션에는 이 방식도 답이 아니다.** 목표를 「막는다」가 아니라 **「한 대가 전체를 먹지 못하게 한다」**로 잡은 이유다.
 
 ## 참고
 
