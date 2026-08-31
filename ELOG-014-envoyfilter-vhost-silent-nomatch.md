@@ -143,7 +143,18 @@ sum by (response_code) (increase(istio_requests_total{response_code="429"}[20m])
 
 이것이 왜 중요한가 — 이 문서 §1의 「30일간 429 **0건**」은 **필터가 안 걸렸다는 증거가 아니었다.** 걸렸어도 똑같이 0으로 보였을 것이다. 그때 진짜 증거는 config_dump였고, 다행히 그걸로 판단했다.
 
-**그래서 「사용자가 제한에 걸리고 있는가」를 지금 지표로는 알 수 없다.** Envoy 자체 카운터(`http_local_rate_limiter.rate_limited`)에는 남지만, Istio가 통계를 걸러 내보내지 않는다(게이트웨이 파드의 노출 통계가 200줄뿐이다). 관측하려면 `proxyStatsMatcher`를 열어야 한다 — 별도 이슈로 뗀다.
+~~그래서 「사용자가 제한에 걸리고 있는가」를 지금 지표로는 알 수 없다.~~ — **해결됐다**([#1305](https://github.com/wcorn/orino/issues/1305)).
+
+게이트웨이 파드에 `sidecar.istio.io/statsInclusionPrefixes: http_local_rate_limiter`를 붙여 Envoy 카운터를 열었고, SLO 대시보드에 패널 셋을 뒀다. 통계 이름은 **추측하지 않고 Envoy 1.37로 확인한 뒤** 열었다 — 접두사를 잘못 열면 열어 놓고도 아무것도 안 나와서, 이 문서가 말하는 조용한 실패를 한 번 더 반복하게 된다.
+
+```
+http_local_rate_limiter.http_local_rate_limit.{enabled,enforced,ok,rate_limited}
+→ envoy_http_local_rate_limiter_http_local_rate_limit_*   (Prometheus)
+```
+
+**패널에 「통과 건수」를 함께 뒀다.** 제한 건수만 보면 0이 여전히 두 뜻을 갖는다 — 통과 건수가 0이 아니어야 「필터가 경로에 있다」가 확인된다.
+
+**알림은 걸지 않았다.** 버킷이 IP별이라 스캐너가 제 몫을 다 쓰는 것은 정상 동작이고, 그걸로 알림을 걸면 정상 동작에 매번 울린다. 「정상 사용자가 막혔는가」만 골라낼 방법은 없다 — 이 지표에 IP 라벨을 붙이지 않기 때문이고, 그건 의도한 제약이다.
 
 ### 남은 과제
 
