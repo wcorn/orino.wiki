@@ -392,8 +392,8 @@
 | GET | `/api/ledger/stats/search` | 복합 검색 (기간·금액 범위·태그·내용) |
 | GET | `/api/ledger/export?from=&to=&format=csv\|xlsx` | 내보내기 — **재가져오기 가능한 형식** |
 | POST | `/api/ledger/import/analyze` | 1단계 — 머리글·표본·프리셋 |
-| POST | `/api/ledger/import/preview` | 2단계 — 중복 후보 · 형식 오류 · 자동 분류 결과 |
-| POST | `/api/ledger/import/execute` | 3단계 — 넣을 줄 번호를 받아 실행 |
+| POST | `/api/ledger/import/preview` | 2단계 — 중복 후보(원장 · 앞 파일) · 형식 오류 · 자동 분류 결과 |
+| POST | `/api/ledger/import/execute` | 3단계 — 넣을 줄 번호를 받아 실행 (파일마다 배치 하나) |
 | GET | `/api/ledger/import/batches` | 가져오기 이력 (되돌린 것 포함) |
 | POST | `/api/ledger/import/batches/{id}/revert` | 배치 되돌리기 |
 | GET/POST/DELETE | `/api/ledger/import/presets` | 매핑 프리셋 (동봉 프리셋은 수정·삭제 불가) |
@@ -477,9 +477,9 @@
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/api/ledger/import/analyze` | 파일 업로드 → 시트·헤더 인식 (+ `password` · `headerRow`) |
-| POST | `/api/ledger/import/preview` | 매핑 적용 → **중복 후보·미분류·형식 오류** |
-| POST | `/api/ledger/import/execute` | 배치 기록 |
+| POST | `/api/ledger/import/analyze` | 파일 **한 장** → 시트·헤더 인식 (+ `password` · `headerRow`) |
+| POST | `/api/ledger/import/preview` | 파일 **여러 장** + 파일별 매핑 → **중복 후보·미분류·형식 오류** |
+| POST | `/api/ledger/import/execute` | 파일마다 배치 하나 (한 트랜잭션) |
 | GET | `/api/ledger/import/batches` | 이력 |
 | POST | `/api/ledger/import/batches/{id}/revert` | **배치 통째 되돌리기** |
 | GET/POST/DELETE | `/api/ledger/import/presets` | 매핑 프리셋 |
@@ -501,17 +501,86 @@
 찾는 방법은 **모양이 이어지는가**다 — 머리글은 그 아래로 같은 칸들이 채워진 줄이 죽 이어지고,
 안내문은 한두 줄 뒤 끊긴다. 못 찾으면 `0`이라 머리글 없는 파일도 지금까지처럼 동작한다.
 
-`POST /import/preview` 응답
+### 파일 여러 장(#1320)
+
+`preview`·`execute`는 **파일 목록**을 받는다. `files` 파트를 파일 수만큼 붙이고, `request`의
+`files` 배열이 **같은 순서로** 짝을 짓는다. 수가 어긋나면 짐작하지 않고 `400 LDG-ERR-038`으로
+거부한다 — 짝이 밀린 채로 읽으면 은행 파일이 카드 매핑으로 해석되고, 그 결과는 「오류」가 아니라
+**그럴듯하게 틀린 줄**이라 사람이 찾지 못한다.
+
+`analyze`는 그대로 **파일 한 장씩** 묻는다. 파일마다 머리글이 다를 수 있고, 화면도 고른 즉시
+한 장씩 읽어 상태를 보여준다.
+
+**설정은 파일마다 따로 온다** — `{assetId, mapping, skipRows, dateFormat, password}`. 은행 내역과
+카드 명세서를 함께 올릴 수 있어야 하고, 그 둘은 열 구성도 들어갈 자산도 다르다.
+
+**한 요청에 다 오는 것이 파일끼리 겹치는 줄을 보기 위한 조건이다.** 파일마다 따로 물으면 두 번째
+파일을 볼 때 첫 파일은 아직 원장에도 없어서 중복으로 걸리지 않는다.
+
+한도: 파일 **20장**(`LDG-ERR-037`) · 줄 수는 **합계** 20,000줄(`LDG-ERR-025`). 파일마다 따로 세면
+스무 장으로 상한의 스무 배가 들어오고, 줄 수만 막으면 스무 줄짜리 파일 천 장이 같은 곳에 닿는다.
+
+`POST /import/preview` 요청
+
+```
+multipart/form-data
+  files   = 2026-01.csv
+  files   = 2026-02.csv
+  request = {"files": [
+              {"assetId": 3, "skipRows": 1, "mapping": {"date": 0, "title": 1, "amount": 2}},
+              {"assetId": 3, "skipRows": 1, "mapping": {"date": 0, "title": 1, "amount": 2}}]}
+```
+
+`POST /import/preview` 응답 — **파일 경계를 살리고 합계를 위에 둔다**
 
 ```json
 {
-  "rows": 41, "importable": 34,
-  "duplicates": [ { "row": 12, "matchTransactionId": 8801, "reason": "날짜+금액+내용+자산 일치" } ],
-  "uncategorized": 2, "invalid": 0
+  "files": [
+    { "fileIndex": 0, "fileName": "2026-01.csv", "totalRows": 41,
+      "duplicateCount": 1, "errorCount": 0,
+      "rows": [ { "rowNumber": 12, "duplicateOf": 8801, "duplicateOfRow": null } ] },
+    { "fileIndex": 1, "fileName": "2026-02.csv", "totalRows": 38,
+      "duplicateCount": 1, "errorCount": 0,
+      "rows": [ { "rowNumber": 3, "duplicateOf": null,
+                  "duplicateOfRow": { "fileIndex": 0, "rowNumber": 12 } } ] }
+  ],
+  "totalRows": 79, "duplicateCount": 2, "errorCount": 0
 }
 ```
 
-> **`duplicates`는 후보일 뿐이다. 병합 API가 없다.** 사용자가 행을 체크 해제하는 것이 유일한 처리다 — 자동 병합의 불투명함이 원장 신뢰를 깨뜨린다는 벤치마크 교훈([확정 명세 §12](Ledger-Spec)).
+줄 번호는 **파일 안에서** 센다 — 합쳐 놓으면 3번 줄이 여러 개가 되어 어느 파일의 3번인지 말할 수
+없다. 넣을 줄을 고르는 것도 `(파일, 줄)`이다.
+
+**중복 후보는 두 곳을 견준다.**
+
+- `duplicateOf` — 이미 원장에 있는 거래의 id
+- `duplicateOfRow` — **같은 실행 안 앞 파일의 줄**. 아직 아무 데도 없어서 id가 아니라 자리로
+  가리킨다. 기간이 겹치게 내려받은 파일을 함께 올렸을 때 걸린다
+
+둘 다면 `duplicateOf`가 이긴다 — 원장에 있는 거래가 더 구체적이고, 사람이 열어 확인할 수 있다.
+견주는 규칙은 양쪽이 **같다**(날짜 ±1일 · 금액 · 자산 · 내용). 다르면 「원장에 있으면 걸리는데 앞
+파일에 있으면 안 걸린다」는 설명할 수 없는 차이가 생긴다.
+
+**같은 파일 안의 줄끼리는 견주지 않는다.** 한 파일은 은행이 준 그대로이고, 그 안에 같은 줄이 두 번
+있으면 실제로 두 번 일어난 거래다. 겹침은 「같은 기간을 두 번 내려받았을 때」 생기고, 그것은 파일
+경계에서 생긴다.
+
+`POST /import/execute` 응답 — **배치는 파일마다 하나**
+
+```json
+{
+  "batches": [ { "batchId": 11, "fileName": "2026-01.csv", "inserted": 34, "skipped": 7 },
+               { "batchId": 12, "fileName": "2026-02.csv", "inserted": 37, "skipped": 1 } ],
+  "inserted": 71, "skipped": 8
+}
+```
+
+되돌리기가 **파일 단위**로 남는다 — 아홉 장 중 한 장만 잘못 넣었을 때 나머지 여덟 장이 살아야
+한다. 그러면서 **한 트랜잭션**이라, 넣는 도중 한 장이 실패하면 그때까지 만든 배치까지 전부
+사라진다. 절반만 들어간 상태로 끝나면 무엇을 다시 올려야 하는지 알 수 없다. 넣기 전에 모든 파일을
+읽어 두는 것이 이 보장의 실체다.
+
+> **중복 후보는 후보일 뿐이다. 병합 API가 없다.** 사용자가 행을 체크 해제하는 것이 유일한 처리다 — 자동 병합의 불투명함이 원장 신뢰를 깨뜨린다는 벤치마크 교훈([확정 명세 §12](Ledger-Spec)).
 
 ## 9. 화면 ↔ API 대응
 
