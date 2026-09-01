@@ -94,7 +94,7 @@
 | GET | `/api/ledger/assets` | 그룹별 자산 + 그룹 합계 + 총자산·부채·순자산 + 숨긴 자산 |
 | POST | `/api/ledger/assets` | 생성 |
 | PATCH | `/api/ledger/assets/{id}` | 수정 (숨김·순서 포함) |
-| GET | `/api/ledger/assets/{id}` | 상세 — 잔액·추이(`range=day\|month\|year`)·카테고리 분포 |
+| GET | `/api/ledger/assets/{id}` | 상세 — 잔액·추이(`range=day\|month\|year`)·카테고리 분포 + `deletable`·`deleteBlockers` |
 | GET | `/api/ledger/assets/{id}/transactions` | 그 자산의 내역 (**running balance 포함**) |
 | DELETE | `/api/ledger/assets/{id}` | 삭제 — **아직 아무것도 붙지 않은 자산만**(→ `LDG-ERR-034`) |
 
@@ -105,10 +105,19 @@
 
 > ⚠️ **삭제와 해지는 다르다.** `PATCH {hidden: true}`는 목록에서만 내리고 과거 내역을 그대로 둔다 —
 > 자산을 없애면 그 내역이 가리킬 곳을 잃기 때문에, **한 번이라도 쓴 자산에는 해지만 열려 있다**.
-> `DELETE`는 거래(지운 것 포함)·정기 항목·템플릿·청구서·다른 자산의 연결이 **하나도 없을 때만** 통하고,
+> `DELETE`는 거래(지운 것 포함)·정기 항목·템플릿·다른 자산의 연결이 **하나도 없을 때만** 통하고,
 > 아니면 `409 LDG-ERR-034`로 거부한다. 잘못 만든 줄 하나를 되돌릴 길이 없으면 「숨긴 자산」에 쓰레기가 쌓인다.
 > 기본 자산(`settings.defaultAssetId`)으로 걸려 있으면 그 설정만 풀고 지운다.
 > **유형(`type`)은 수정 대상이 아니다** — 통장이 신용카드가 되면 쌓인 거래의 의미가 잔액에서 청구액으로 바뀐다.
+
+> **청구서는 막는 근거가 아니다**(#1316). 사이클을 등록한 카드에는 거래가 없어도 청구서 자리표가 생길 수 있는데,
+> 그걸 「이미 쓰였다」로 세면 아무것도 적지 않은 카드가 영영 지워지지 않는다. 청구서는 **파생**이라 카드와 함께 지운다
+> — 납부·할부는 결국 거래로 남으므로 거래 검사에서 걸린다.
+>
+> **막은 이유는 이름으로 돌려준다.** 상세가 `deletable: false`와 함께
+> `deleteBlockers: ["TRANSACTION" | "DELETED_TRANSACTION" | "RECURRING" | "TEMPLATE" | "LINKED_ASSET"]`를 준다.
+> 화면은 이걸로 버튼을 열지 말지 정하고 이유를 적는다 — 특히 `DELETED_TRANSACTION`(지운 거래가 행으로 남아 있다)은
+> 말해 주지 않으면 사용자가 알 길이 없다: **「아무것도 안 적었는데 왜 안 지워지지」**의 답이 이것이다.
 
 `POST /assets/{id}/reconcile`
 
