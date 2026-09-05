@@ -26,7 +26,8 @@
 > |---|---|
 > | 신규 | 준비 `/trips/{id}/prep` · `/prep/items/{itemId}` · 순서 `PUT /trips/{id}/prep/order` |
 > | 신규 | 경비 `GET /trips/{id}/expenses` · 예산 `PUT /trips/{id}/budget` |
-> | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=` · `POST /transactions/bulk`의 **`attachTrip`** → [가계부 API](Ledger-API-Spec) |
+> | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=`·`?excludeTrip=` → [가계부 API](Ledger-API-Spec) |
+> | 신규(여행) | **`POST /trips/{tripId}/expenses/attach`·`/detach`** — 붙이는 것은 여행의 일이다(#1327) |
 > | 요약·보드 | `summary.ongoing`에 `prep`(진행률·기한 지남) · `expense`(예산·쓴 돈) 추가. **예산 미설정이면 `budget: null`** — 0을 내리지 않는다 |
 > | 알림 | `push_notification.type`에 `PREP_REMINDER` |
 >
@@ -794,6 +795,20 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 ---
 
 ## 11. 경비 **(v2.2)**
+
+### POST `/api/travel/trips/{tripId}/expenses/attach` · `/detach` **(#1327)**
+
+```json
+{ "transactionIds": [4102, 4211, …] }   → 200 { "affected": 13 }
+```
+
+기간으로 걸러 여러 건을 한 번에 붙인다([명세 §18](Travel-Spec-v2-2)의 최소 경로). 경비 화면이 다 밀려도 이 통로 하나면 「다녀와서 얼마 들었나」는 답이 나온다.
+
+- **가계부의 일괄 편집이 아니라 여기 있다.** 「어느 여행의 지출인가」를 정하는 것은 여행이 아는 일이고, 가계부에 두면 가계부가 여행의 존재와 소유권을 알아야 한다 — 의존이 양방향이 되는 자리다(D-27). 지출을 **만드는** 곳은 여전히 `POST /api/ledger/transactions`다
+- 남의 거래·이미 지운 거래는 **조용히 빠진다.** 그래서 `affected`가 보낸 개수와 다를 수 있다 — 수십 건을 한 번에 보내는 동작이라 한 건이 어긋났다고 전부 거절하면 무엇이 문제인지 알 수 없다
+- `attach`는 **다른 여행에 붙어 있던 것도 이 여행으로 옮겨 온다.** 「고쳐 붙이기」를 따로 두지 않는다
+- `detach`는 **그 여행에 붙어 있던 것만** 뗀다. 「일본 가을에서 빼기」가 오사카 봄 여행의 연결까지 끊으면 화면이 말한 것과 일어난 일이 다르다
+- **`type='TRANSFER'`를 거절하지 않는다.** 카드 대금 납부가 여행 경비로 새는 것은 합계 규칙이 막고 있고(이체는 지출에 잡히지 않는다), 화면이 기본 미선택으로 두고 「— 여행 경비가 아니에요」를 덧붙인다(R-15)
 
 ### GET `/api/travel/trips/{tripId}/expenses`
 

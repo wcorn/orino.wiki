@@ -139,7 +139,7 @@
 | PATCH | `/api/ledger/transactions/{id}` | 수정 |
 | DELETE | `/api/ledger/transactions/{id}` | 소프트 삭제 (되돌리기 가능) |
 | POST | `/api/ledger/transactions/{id}/refund` | **상쇄 거래 생성** (전액·부분) |
-| POST | `/api/ledger/transactions/bulk` | 일괄 편집·삭제 · **여행에 붙이기**(`attachTrip`) |
+| POST | `/api/ledger/transactions/bulk` | 일괄 편집·삭제. **여행에 붙이는 길은 여기 없다** → [여행 API](Travel-API-Spec) |
 | GET | `/api/ledger/transactions/suggest?q=` | 내용 자동완성 → 과거의 카테고리·자산 제안 |
 | GET | `/api/ledger/transactions/calendar?month=` | 일별 합계 (과거=실제, 미래=예정) |
 
@@ -404,14 +404,16 @@
 | GET/POST/DELETE | `/api/ledger/auto-rules` | 자동 분류 규칙 (v2) |
 | GET/POST | `/api/ledger/points` | 포인트 (v2) |
 
-**`POST /transactions/bulk` — 여행에 붙이기** (여행 v2.2)
+**여행에 붙이기는 가계부 API가 아니다** (여행 v2.2 · #1327에서 자리를 옮겼다)
 
-```json
-{ "transactionIds": [4102, 4211, …], "attachTrip": 12 }   → 200 { "updated": 13 }
-{ "transactionIds": [ … ],           "attachTrip": null } → 연결 해제
-```
+`POST /api/travel/trips/{tripId}/expenses/attach` — [여행 API §11](Travel-API-Spec)에 있다.
 
-기간으로 걸러 여러 건을 한 번에 붙인다([여행 v2.2 §18](Travel-Spec-v2-2)의 최소 경로). **`type='TRANSFER'`는 화면에서 기본 미선택**이고 「— 여행 경비가 아니에요」를 덧붙인다 — 카드 대금 납부가 여행 경비로 새면 §3-2가 막으려던 이중 계산이 그대로 되살아난다.
+「어느 여행의 지출인가」를 정하는 것은 **여행이 아는 일**이다. 가계부의 일괄 편집에 두면 가계부가 여행의 존재와 소유권을 알아야 하고, 그때부터 의존이 양방향이 된다. 가계부가 여행에 대해 아는 것은 **`trip_id` 한 칸과 그것으로 거르는 방법**까지다.
+
+가계부에 남는 것은 둘뿐이다.
+
+- `POST /transactions`의 **`tripId`** — 빠른 입력 시트가 적으면서 붙이는 경로(§10.3). 없는 여행·남의 여행이면 404
+- `GET /transactions?tripId=` · **`?excludeTrip=true`** — 목록과 **상단 합계에 같은 필터가 함께 걸린다.** 목록만 걸면 「13건」 위에 320만이 적히고 어느 쪽이 맞는지 알 수 없다
 
 `GET /budget` 응답 발췌
 
