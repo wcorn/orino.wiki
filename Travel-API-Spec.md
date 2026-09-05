@@ -29,6 +29,7 @@
 > | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=`·`?excludeTrip=` → [가계부 API](Ledger-API-Spec) |
 > | 신규(여행) | **`POST /trips/{tripId}/expenses/attach`·`/detach`** — 붙이는 것은 여행의 일이다(#1327) |
 > | 요약·보드 | `summary.ongoing`에 `prep`(진행률·기한 지남) · `expense`(예산·쓴 돈) 추가. **예산 미설정이면 `budget: null`** — 0을 내리지 않는다 |
+> | 요약 | **`trips[]`(진행 중·예정) + `completedCount`** — 사이드바 여행 트리와 폴백 화면이 함께 읽는다([§2.1](#21-trips--사이드바-여행-트리-v22)) |
 > | 알림 | `push_notification.type`에 `PREP_REMINDER` |
 >
 > **경비는 쓰기 엔드포인트를 갖지 않는다.** 지출 입력·수정·삭제는 전부 가계부 API로 나간다(v2.2 §3). 여행이 가진 쓰기는 **예산 하나**뿐이다.
@@ -109,6 +110,30 @@
 }
 ```
 - 세 필드가 전부 `null`이면 FE는 "여행 만들기" 단일 버튼만 그린다(§S-01).
+
+### 2.1 `trips[]` — 사이드바 여행 트리 **(v2.2)**
+
+사이드바가 여행을 펼치고([화면 §10.8](Travel-UI-Design)), 여행을 못 정했을 때의 폴백 화면이 같은 배열을 그린다. **두 화면이 같은 배열을 읽는다** — 사이드바에는 있는데 폴백에는 없는 여행이 생기면 고를 수 없는 여행이 사이드바에 남는다.
+
+```jsonc
+// Response.data 에 추가
+{
+  "trips": [                                   // 진행 중 → 예정, 시작일 오름차순
+    { "id": 3, "title": "일본 가을", "status": "ONGOING",
+      "startDate": "2026-10-24", "endDate": "2026-10-29",
+      "dDay": null, "dayNumber": 4,            // 진행 중이면 dayNumber, 예정이면 dDay
+      "prep": { "done": 18, "total": 24, "overdueCount": 1 },
+      "expense": { "budget": 800000, "spent": 412000 }   // 예산 미설정이면 budget: null
+    }
+  ],
+  "completedCount": 2                          // 「다녀온 여행 2개」 한 줄
+}
+```
+
+- **진행 중·예정만 내린다.** 다녀온 여행은 개수만 준다 — 사이드바에 늘어놓으면 시간이 갈수록 사이드바가 목록 화면이 된다([D-39](Travel-Open-Items))
+- `prep`·`expense`는 **여행마다 집계 두 번**이다. 진행 중·예정이 두어 개라 문제되지 않지만, 여행 수에 비례하는 유일한 자리라 **`trips[]`에만** 싣는다(`/trips` 목록 응답에는 넣지 않는다 — 다녀온 여행까지 세게 된다)
+- `dDay`와 `dayNumber`는 **동시에 차지 않는다.** 진행 중이면 `4일차`, 예정이면 `D-49`를 그린다
+- 준비 항목이 하나도 없는 여행은 `prep: { done: 0, total: 0, overdueCount: 0 }`이다. **`null`이 아니다** — 화면이 「0/0」을 그릴지 줄을 숨길지는 화면이 정한다
 
 #### `cities` — 도시 요약 **(v2.1)**
 

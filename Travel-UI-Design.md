@@ -529,9 +529,10 @@
 
 | | |
 |---|---|
-| 라우트 | `/travel/trips/:id/prep` · `/travel/trips/:id/expenses` (`router.tsx` · `routeImports.ts`) |
-| 사이드바 | `TRAVEL_NAV_ITEMS`에 **「준비」(`SquareCheckBig`) · 「경비」(`Wallet`)** 추가. 「일정 보드」처럼 **진행 중 여행의 경로**로 연다(`boardPath`와 같은 방식) |
-| 배지 | 「준비」에 기한 지난 개수를 `bg-destructive` 원형 배지로. 가계부 사이드바의 `overdueCount` 패턴 그대로 |
+| 라우트 | `/travel/trips/:id/prep` · `/travel/trips/:id/expenses` (`router.tsx` · `routeImports.ts`). 여행이 정해지지 않은 진입은 `/travel/prep` · `/travel/expenses` → **[§10.8](#108-사이드바가-여행을-펼친다-확정-3a) 폴백 화면** |
+| 사이드바 | **`TRAVEL_NAV_ITEMS` 구조가 바뀐다** — 여행을 사이드바에 **펼치고** 준비·경비·일정 보드를 그 여행의 자식으로 둔다 → [§10.8](#108-사이드바가-여행을-펼친다-확정-3a) |
+| 배지 | 「준비」에 **선택된 여행의** 기한 지난 개수를 `bg-destructive` 원형 배지로. 가계부 사이드바의 `overdueCount` 패턴 그대로 |
+| 스코프 표시 | 모든 v2.2 화면은 PageHeader 위에 **브레드크럼**을 갖는다 — 「여행 › 일본 가을 › 준비」([§10.8](#108-사이드바가-여행을-펼친다-확정-3a)) |
 | 레이아웃 | `mx-auto max-w-[720px] flex flex-col gap-5` |
 | 카드 | `bg-card rounded-xl ring-1 ring-foreground/10`, 패딩 `p-5`(데스크톱) / `p-4`(모바일) |
 | 숫자 | 전부 `tabular-nums`. 음수는 `−`(U+2212) — `features/ledger/lib/money.ts`의 `formatAmount`·`formatFxNote`·`MINUS`·`dDayFrom`을 그대로 쓴다 |
@@ -635,5 +636,85 @@
 | 값 | 파라미터 |
 |---|---|
 | **완료 숨기기 (v2.2)** | `?hideDone=1` |
+| **선택된 여행 (v2.2)** | 경로의 `:id` — **URL이 소유한다.** `localStorage`의 `travel.lastTripId`는 여행 id가 없는 진입에서만 쓰는 **폴백**이지 진실이 아니다 |
 
 > 접힘/펼침은 URL에 넣지 않는다 — 분류가 넷, 날짜가 서른이라 파라미터가 화면보다 커진다. 새로고침하면 기본값(준비: 예약·짐 / 경비: 오늘)으로 돌아간다.
+
+### 10.8 사이드바가 여행을 펼친다 (확정 `3a`)
+
+> **2026-09-06 핸드오프 2판.** 일정 보드·준비·경비는 모두 **여행 하나에 매달린 화면**인데, 사이드바에서 그 여행이 어디서 정해지는지 보이지 않으면 항목을 눌러 빈 화면에 도착한다. 1판(사이드바에 「준비」·「경비」만 추가)의 구멍이 여기였다.
+>
+> **드롭다운 스위처를 만들지 않는다**([D-36](Travel-Open-Items)). 프레임 `3a`가 확정이고 `2a`(드롭다운) · `3b`(드롭다운 + 브레드크럼)는 채택하지 않은 기록이다. `2b`(여행 미지정 폴백)는 `3a`의 폴백으로 함께 채택한다.
+
+#### 이미 나간 것과의 차이
+
+v2.2 1판은 **전부 구현돼 머지됐다**(#1336~#1343). 이 절은 그 위를 고치는 후속 작업이다.
+
+| | 지금 나가 있는 것 | 2판에서 바뀌는 것 |
+|---|---|---|
+| 사이드바 | 평평한 항목 7개 — 홈 · 여행 목록 · 일정 보드 · 준비 · 경비 · 도구 · 설정 | **여행 트리.** 「여행」 라벨 아래 진행 중·예정 여행이 한 줄씩, 선택된 여행만 보드·준비·경비를 편다 |
+| 여행 결정 | `ongoing ?? next`, 없으면 **`/travel/trips`로 보낸다**(#1337) | 진행 중 → 예정 → **마지막 본 여행** → **폴백 화면**. 목록으로 튕기지 않는다 |
+| 여행 바꾸기 | 사이드바에 자리가 없다 — 목록으로 가서 다시 들어와야 한다 | **여행 행 클릭 한 번**, 보던 탭 유지 |
+| 스코프 표시 | 「준비 / 출발까지 49일」 — **여행 이름이 화면에 없다** | 브레드크럼 「여행 › 일본 가을 › 준비」 + 준비 상단 안내 한 줄 |
+| 요약 API | `ongoing` · `next` · `recentCompleted` | **`trips[]` · `completedCount` 추가** ([API §2.1](Travel-API-Spec)) |
+
+#### 구성 — `TRAVEL_NAV_ITEMS`를 이 순서로 바꾼다
+
+| 순서 | 내용 | 비고 |
+|---|---|---|
+| 1 | **여행 무관** — 홈(`/travel`) · 여행 목록(`/travel/trips`) | 기존 그대로 |
+| 2 | **섹션 라벨 「여행」** | `text-caption font-semibold text-muted-foreground mx-3 mt-2 mb-1.5` — 링크 워크스페이스의 「태그」 라벨과 **같은 자리·같은 스타일** |
+| 3 | **여행 트리** — 진행 중·예정 여행 하나에 한 줄 | 선택된 여행 **하나만** 펼친다 |
+| 4 | 「여행 만들기」(`Plus`) · 「다녀온 여행 N개」(`Plane` → `/travel/trips`) | `h-8 px-3 text-[13px] text-muted-foreground` |
+| 5 | `border-t border-border mx-2` 후 **도구 · 설정** | 기존 그대로 |
+
+**여행 행(부모)** — `button` 전체가 토글. `flex h-[34px] w-full items-center justify-between gap-1.5 rounded-md px-2.5 text-[13px]`
+
+- 좌: `ChevronDown`(선택) / `ChevronRight`(미선택) 14px + 제목(`truncate`)
+- 우: D-day 또는 `4일차` — `text-caption tabular-nums`, 선택이면 `text-primary font-semibold`, 아니면 `text-muted-foreground`
+- 선택 `bg-muted text-foreground font-semibold` / 미선택 `text-foreground/70 hover:bg-muted`
+
+**하위 항목(자식)** — `ml-3 pl-3.5 border-l border-border`, 각 항목 `h-8 rounded-md px-2.5 text-[13px] font-medium`, 아이콘 15px. **일정 보드**(`CalendarDays`) · **준비**(`SquareCheckBig`) · **경비**(`Wallet`). 현재 항목 `bg-primary/10 text-primary`.
+
+- **여행 행을 누르면 같은 탭을 유지한 채** 그 여행으로 간다 (`/travel/trips/:id/prep` → `/travel/trips/:other/prep`). 두 여행의 준비를 오가는 것이 **클릭 한 번**이다
+- 다른 여행은 한 줄로 접힌다 — 사이드바가 항상 같은 높이·같은 모양을 유지한다
+- **사이드바에 다녀온 여행을 늘어놓지 않는다.** 시간이 갈수록 길어지면 사이드바가 목록 화면이 된다 — 「다녀온 여행 N개」 한 줄로 접어 `/travel/trips`로 보낸다. **여행 목록 화면은 다녀온 여행까지 전부 보여준다**(줄이는 것은 사이드바에서만이다)
+- 진행 중·예정이 **6개를 넘으면** 토글 부분만 드롭다운으로 바꾼다(`3b`가 그 대비다). 현실적으로 생기지 않는 상태다
+
+> **워크스페이스 스위처(사이드바 최상단 드롭다운)는 손대지 않는다.** 그것은 일상·여행·링크·가계부를 가르는 **다른 층위**이고, 4칸이 224px에 안 들어가 드롭다운이 된 것이다([가계부 D-1](Ledger-Open-Items)). 여기서 펼치는 것은 **여행 워크스페이스 안의 여행**이다.
+
+#### 브레드크럼 — 화면도 스스로 스코프를 말한다
+
+모바일에서는 사이드바가 닫혀 있다. PageHeader 위에 `text-[13px] text-muted-foreground` 한 줄:
+
+```
+여행 › 일본 가을 › 준비
+```
+
+구분자는 `ChevronRight` 13px. 「여행」은 여행 목록으로, 여행 이름은 **그 여행의 보드**로 가는 링크다.
+
+#### 기본 여행 판정
+
+```
+진행 중  →  다음 예정  →  마지막으로 본 여행(localStorage: travel.lastTripId)  →  폴백 화면(2b)
+```
+
+- `useTravelSummary`의 `ongoing?.id ?? next?.id`에 **마지막 본 여행을 폴백으로 더한다.** 여행 선택이 바뀔 때마다 저장한다
+- **저장된 id가 더 이상 없을 수 있다**(삭제·다른 기기·시크릿 창). 요약에 없는 id면 조용히 버리고 다음 폴백으로 내려간다 — 죽은 id로 화면을 열지 않는다
+
+#### 폴백 화면 (`2b`) — `/travel/prep` · `/travel/expenses`
+
+여행이 정해지지 않은 채 들어왔을 때(딥링크, 여행 삭제 직후). **빈 화면도, 조용한 리다이렉트도 아니다.**
+
+- PageHeader `title="준비"` · `description="어느 여행의 준비인가요?"`
+- 여행 카드 리스트 — **진행 중·예정만.** 각 행 `bg-card rounded-xl px-4 py-3.5 ring-1 ring-foreground/10` 링크: 상태 칩(`success`/`info`) · 제목 · 「기간 · 준비 18/24 · 경비 41.2만」 · 기한 경고 · D-day · `ChevronRight`
+- 하단 「한 번 고르면 그 여행을 기억합니다」 + 「여행 만들기」(outline sm)
+- 여행이 하나도 없으면 같은 자리를 `EmptyState`로 — 「준비 목록은 여행마다 따로 있어요. 여행을 먼저 만들면 여기에 목록이 생깁니다.」
+
+#### 준비·경비는 여행마다 따로다
+
+준비 화면 상단에 그 사실을 한 줄로 남긴다 — `bg-accent text-accent-foreground rounded-lg px-3 py-2.5 text-[13px]` + `MapPin` 15px:
+
+> 준비 목록은 여행마다 따로입니다. 사이드바에서 여행을 바꾸면 이 화면도 그 여행의 목록으로 바뀝니다.
+
+**「지난 여행에서 가져오기」를 만들지 않는다는 결정**([확정 명세 §15](Travel-Spec-v2-2))이 이 한 줄을 필요하게 만든다 — 목록이 여행마다 비어서 시작하는 이유를 화면이 말해주지 않으면 버그로 읽힌다.

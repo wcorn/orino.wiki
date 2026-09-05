@@ -374,7 +374,21 @@ ledger.*  ──X──>  travel.*        가계부는 여행을 호출하지 �
 - 「출발했나」의 기준도 **첫날 기준 도시의 오늘**이다. 여행 상태·D-day·준비 기한이 쓰는 시계와 같은 것을 쓴다
 - 알림 클릭 → `/travel/trips/{id}/prep`
 
-### 11.5 오프라인
+### 11.5 여행 스코프 — 라우트가 갖는다
+
+준비·경비는 **여행마다 따로**다. 그 여행이 어디서 정해지는지를 한 곳으로 고정한다.
+
+```
+정본     /travel/trips/:id/prep · /travel/trips/:id/expenses    ← URL이 여행을 소유한다
+폴백     /travel/prep · /travel/expenses                        ← 여행을 고르게 하는 화면(2b)
+기본값   진행 중 → 다음 예정 → localStorage(travel.lastTripId) → 폴백
+```
+
+- **`localStorage`는 진실이 아니다**([D-37](Travel-Open-Items)). 여행 id가 없는 진입에서만 읽고, 요약의 `trips[]`에 없는 id는 조용히 버린다
+- 사이드바 트리와 폴백 화면은 **같은 배열**(`GET /summary`의 `trips[]`)을 읽는다. 두 곳이 다른 출처를 쓰면 사이드바에는 있는데 고를 수는 없는 여행이 생긴다
+- `trips[]`의 `prep`·`expense`는 **여행 수에 비례하는 유일한 집계**다. 진행 중·예정만 담기 때문에 두어 건으로 끝난다 — 다녀온 여행까지 세면 여행이 쌓일수록 요약이 무거워진다([D-39](Travel-Open-Items))
+
+### 11.6 오프라인
 
 준비·경비 모두 **기존 규칙 그대로**다(§7). `GET /api/travel/trips/*/prep`·`/expenses`는 NetworkFirst 캐시에 얹히고, 쓰기는 진입 자체를 막는다.
 
