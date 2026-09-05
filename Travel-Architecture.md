@@ -1,6 +1,6 @@
 # 시스템 아키텍처: 여행 (Travel)
 
-> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [데이터 모델](Travel-Data-Model) · [API 설계](Travel-API-Spec) · [화면 설계](Travel-UI-Design) · [결정 기록](Travel-Open-Items)
+> [확정 명세 v2.2](Travel-Spec-v2-2) · [v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [데이터 모델](Travel-Data-Model) · [API 설계](Travel-API-Spec) · [화면 설계](Travel-UI-Design) · [결정 기록](Travel-Open-Items)
 
 ## 1. 개요
 
@@ -70,8 +70,9 @@ URL이 소유하는 상태: **선택 날짜(`?day=`) · 보드/지도 모드(경
 | 계층 | 위치 | 내용 |
 |---|---|---|
 | 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.planner.travel` | `Trip`, `TripActivity`, `TravelPlace`, `TripActivityLog`, `TripActivityPhoto` + Repository |
+| **준비 엔티티 (v2.2)** | `ds.project.orino.domain.planner.travel` | `TripPrepItem` + Repository. **경비 엔티티는 없다** — `LedgerTransaction.tripId` 하나로 끝난다([§11](#11-v22-여행이-가계부를-읽는다)) |
 | 알림 엔티티 | `ds.project.orino.domain.planner.push` | `PushSubscription`, `PushNotification` (**여행 전용 아님 — 공용 설계**) |
-| 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.travel` | Controller · Service · DTO (`trip` / `activity` / `place` / `log` / `tool` 하위 패키지) |
+| 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.travel` | Controller · Service · DTO (`trip` / `activity` / `place` / `log` / `tool` / **`prep` · `expense`(v2.2)** 하위 패키지) |
 | 외부 클라이언트 | `ds.project.orino.planner.travel.client` | `GooglePlacesClient`, `OpenMeteoClient`, `EcbFxClient` — 전부 `RestClient`. `GoogleRoutesClient`는 #1208에서 제거 |
 | 푸시 | `ds.project.orino.planner.push` | `WebPushSender`, `NotificationScheduler`, `NotificationPlanner` |
 | 마이그레이션 | `orino-app-api/.../db/changelog/changes/` | `047-create-travel-tables.yaml`, `048-create-push-tables.yaml` |
@@ -315,3 +316,63 @@ https://www.google.com/maps/dir/?api=1
 | 4 (9/29–10/12) | Workbox 오프라인 캐시 · MinIO `travel/` prefix | SW는 3단계에서 이미 서 있다 |
 
 > 1단계에서 목적지 검색을 빼는 것은 명세 §3(S-03)의 "목적지 검색 → …" 순서를 **어기지 않는다** — 화면 순서는 그대로 두고 입력 수단만 2단계에 교체한다. 1단계 마감 기준이 "도쿄 일정을 **텍스트만으로** 끝까지 만들 수 있다"이므로 정합한다. ([결정 기록 D-6](Travel-Open-Items))
+
+
+---
+
+## 11. (v2.2) 여행이 가계부를 읽는다
+
+경비는 **여행 도메인에 테이블을 만들지 않는다.** 원장은 가계부 하나뿐이다([확정 명세 v2.2 §3](Travel-Spec-v2-2) · 가계부 §3-10). 그래서 이 기능의 아키텍처는 대부분 **경계를 어디에 긋느냐**의 문제다.
+
+### 11.1 의존 방향은 한쪽뿐이다
+
+```
+travel.expense.TripExpenseService
+    └─> ledger.transaction.LedgerTransactionQueryService   (읽기)
+    └─> Trip.budgetAmount                                   (여행이 가진 유일한 쓰기)
+
+ledger.*  ──X──>  travel.*        가계부는 여행을 호출하지 않는다
+```
+
+- **여행 → 가계부만 있고 그 반대는 없다.** 가계부가 여행을 부르기 시작하면 두 모듈이 서로를 기다리게 되고, 「원장이 진실」이라는 규칙이 코드에서 흐려진다
+- 가계부에 생기는 것은 **컬럼 하나와 파라미터 몇 개**다: `ledger_transaction.trip_id`, `POST /transactions`의 `tripId`, `GET /transactions?tripId=`·`excludeTrip=`, 월 예산 응답의 `tripExpense`
+- 여행 화면의 지출 쓰기는 **가계부 API로 직접 나간다**(FE → `/api/ledger/transactions`). 여행 BE가 중계하지 않는다 — 중계하면 입력 검증·환율 확정·청구서 편입 로직이 두 곳에 생긴다
+
+> **DB 레벨의 방향은 반대다.** FK는 `ledger_transaction.trip_id → trip(id)`이라 가계부 테이블이 여행 테이블을 가리킨다. **ON DELETE SET NULL**이라 여행을 지워도 지출은 남고 연결만 끊긴다 — 「여행을 지워도 쓴 돈은 남는다」(§3)가 애플리케이션 코드가 아니라 **DB 제약으로** 보장된다.
+
+### 11.2 조립은 여행 쪽에서 한다
+
+`GET /trips/{id}/expenses`가 하는 일:
+
+1. 가계부에서 `trip_id = ?`인 거래를 `occurred_on` 순으로 읽는다 (`TRANSFER` 제외 — 카드 대금 납부가 여행 경비로 새는 자리다)
+2. `trip_day`와 맞춰 **출발 전 / N일차·기준 도시 / 다녀온 뒤**로 묶는다
+3. `trip.budget_amount`와 합쳐 게이지·하루 사용 가능액을 만든다
+
+- **집계는 전부 `amount`(원화 환산액)로만 한다.** `fx_*`를 읽는 집계는 하나도 없다 — 있으면 설계가 틀어진 신호다(가계부 §11.1과 같은 규칙)
+- **그룹 라벨을 저장하지 않는다.** 기준 도시를 바꾸면 라벨이 따라 움직여야 한다
+- 「이 달 여행으로 41만」(월 예산 화면 한 줄)은 **가계부가 자기 데이터로 계산한다** — `trip_id IS NOT NULL`인 그 기간의 지출 합. 여행 모듈을 호출하지 않는다
+
+### 11.3 준비는 여행 안에서 끝난다
+
+`trip_prep_item` 하나와 CRUD가 전부다. 외부 연동도, 다른 모듈 참조도 없다. **그래서 준비를 먼저 낸다**(§16) — 가계부의 어떤 것도 기다리지 않는다.
+
+### 11.4 준비 알림은 기존 스케줄러에 얹는다
+
+새 스케줄러를 만들지 않는다. `push_notification`에 `type='PREP_REMINDER'` 행 하나를 예약하고 기존 `NotificationScheduler` 폴링이 가져간다.
+
+| | |
+|---|---|
+| 발송 시각 | **출발 전날 09:00**, `trip_day` 첫날의 기준 도시 타임존으로 환산해 UTC 저장 |
+| 예약 시점 | 여행 생성 · 기간 변경 · **첫날 기준 도시 변경** |
+| 취소 | 여행 삭제(CASCADE) · 기간 변경 시 `CANCELED` 후 재INSERT (기존 재계산 관례 그대로) |
+| 본문 | **발송 직전에 남은 개수를 다시 센다.** 0이면 보내지 않는다 — 「내일 출발 · 준비 6개 남았어요」의 6은 예약 시점에는 알 수 없다 |
+
+- **payload를 저장하지 않는 기존 규칙**(§6)이 여기서 그대로 값을 한다. 준비 항목은 알림 예약 후에도 계속 체크되기 때문에, 저장했다면 거의 반드시 틀린 숫자가 나간다
+- `activity_id`는 NULL이다. 일정 단위 재계산(`rescheduleDate`)의 그물에 걸리지 않으므로, 아침 요약처럼 **자기 경로**(`reschedulePrepReminder`)를 따로 탄다
+- 알림 클릭 → `/travel/trips/{id}/prep`
+
+### 11.5 오프라인
+
+준비·경비 모두 **기존 규칙 그대로**다(§7). `GET /api/travel/trips/*/prep`·`/expenses`는 NetworkFirst 캐시에 얹히고, 쓰기는 진입 자체를 막는다.
+
+**경비에만 큐잉을 열지 않는다.** 지출은 신호 없는 곳에서 적고 싶은 것이 맞지만, 예외를 하나 열면 준비도 일정도 열어야 하고 그 순간 충돌 해소가 설계에 들어온다 — 이 모듈이 단순한 유일한 이유가 그것이다([확정 명세 §6.2](Travel-Spec-v2-2)). 대신 **금액만으로 저장되는 입력**이 나중에 적는 비용을 낮춘다. 리허설에서 놓친 건수를 센다.

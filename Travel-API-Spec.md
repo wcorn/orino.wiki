@@ -1,6 +1,6 @@
 # API 설계: 여행 (Travel)
 
-> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [데이터 모델](Travel-Data-Model)
+> [확정 명세 v2.2](Travel-Spec-v2-2) · [v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [데이터 모델](Travel-Data-Model)
 >
 > Base: `/api/travel`. 인증: JWT(전 엔드포인트). 응답은 orino 공통 envelope `{ code, data }`(`CustomResponseCode`), 에러는 `{ code: "GLB-ERR-XXX", message }`.
 > 날짜는 `YYYY-MM-DD`, 시각은 `HH:mm` — **둘 다 벽시계 값이며 UTC 오프셋을 붙이지 않는다**(§4.1). 절대시각(`scheduledAt` 등)만 ISO-8601 UTC.
@@ -19,6 +19,18 @@
 > **(#1208) 이동은 다시 한 번 바뀐다.** 자동 계산이 사라지면서 `travelTimes[]` → **`moves[]`**, `GET /travel-time` → **`PUT`·`DELETE /moves`**. 아래 본문은 최신 상태다.
 > | 날씨 | 여행 좌표 1곳 → **도시 단위** 조회·캐시 |
 > | 환율 | 기준 통화를 오늘 날짜의 기준 도시에서 파생 |
+
+> ### v2.2 변경 요약 (경비 · 준비)
+>
+> | 변경 | 내용 |
+> |---|---|
+> | 신규 | 준비 `/trips/{id}/prep` · `/prep/items/{itemId}` · 순서 `PUT /trips/{id}/prep/order` |
+> | 신규 | 경비 `GET /trips/{id}/expenses` · 예산 `PUT /trips/{id}/budget` |
+> | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=` · `POST /transactions/bulk`의 **`attachTrip`** → [가계부 API](Ledger-API-Spec) |
+> | 요약·보드 | `summary.ongoing`에 `prep`(진행률·기한 지남) · `expense`(예산·쓴 돈) 추가. **예산 미설정이면 `budget: null`** — 0을 내리지 않는다 |
+> | 알림 | `push_notification.type`에 `PREP_REMINDER` |
+>
+> **경비는 쓰기 엔드포인트를 갖지 않는다.** 지출 입력·수정·삭제는 전부 가계부 API로 나간다(v2.2 §3). 여행이 가진 쓰기는 **예산 하나**뿐이다.
 
 ## 1. 엔드포인트 요약
 
@@ -58,6 +70,13 @@
 | 기록 | POST | `/api/travel/activities/{activityId}/photos` | 4 |
 | 기록 | DELETE | `/api/travel/photos/{photoId}` | 4 |
 | 이미지 | POST | `/api/travel/images/upload-url` | 4 |
+| **준비** | GET | `/api/travel/trips/{tripId}/prep` | **v2.2-1** |
+| **준비** | POST | `/api/travel/trips/{tripId}/prep/items` | **v2.2-1** |
+| **준비** | PATCH | `/api/travel/prep/items/{itemId}` | **v2.2-1** |
+| **준비** | DELETE | `/api/travel/prep/items/{itemId}` | **v2.2-1** |
+| **준비** | PUT | `/api/travel/trips/{tripId}/prep/order` | **v2.2-1** (자르기 ④) |
+| **경비** | GET | `/api/travel/trips/{tripId}/expenses` | **v2.2-2** |
+| **경비** | PUT | `/api/travel/trips/{tripId}/budget` | **v2.2-2** |
 
 ---
 
@@ -686,6 +705,155 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 
 ---
 
+## 10. 준비 **(v2.2)**
+
+### GET `/api/travel/trips/{tripId}/prep`
+
+화면 한 벌을 한 번에 내린다. 분류 4개는 **항목이 없어도 전부 내려간다** — 화면이 빈 분류 카드를 그려야 하고, FE가 분류 목록을 따로 들고 있으면 서버와 두 벌이 된다.
+
+```json
+{
+  "tripId": 12, "startDate": "2026-10-24", "dday": 49,
+  "total": 24, "done": 18, "overdueCount": 1,
+  "groups": [
+    { "category": "DOCUMENT", "total": 3, "done": 3, "items": [ … ] },
+    { "category": "BOOKING", "total": 5, "done": 4, "items": [
+      { "id": 91, "title": "항공권 발권", "done": true, "quantity": null,
+        "dueDaysBefore": null, "dueDate": null, "overdue": false,
+        "url": "https://…", "memo": null, "displayOrder": 0 },
+      { "id": 92, "title": "숙소 잔금 결제", "done": false, "quantity": null,
+        "dueDaysBefore": 14, "dueDate": "2026-10-10", "overdue": false,
+        "url": null, "memo": null, "displayOrder": 1 }
+    ] },
+    { "category": "BAG", "total": 12, "done": 9, "items": [ … ] },
+    { "category": "TODO", "total": 4, "done": 2, "items": [ … ] }
+  ]
+}
+```
+
+- `dueDate`·`overdue`·`dday`는 **파생값**이다. 저장하지 않는다(§12 · [데이터 모델 §2.11](Travel-Data-Model))
+- 기준 시각은 **첫날 기준 도시의 오늘**이다. 여행 상태·D-day와 같은 기준을 쓴다 — 여기만 서버 로컬 날짜를 쓰면 출발 전날 밤에 화면과 알림이 하루 어긋난다
+- `overdueCount`는 **전체 기준 하나**다. 사이드바 배지와 화면 상단이 같은 값을 읽는다
+
+### POST `/api/travel/trips/{tripId}/prep/items`
+
+```json
+{ "category": "BAG", "title": "멀티어댑터", "quantity": null,
+  "dueDaysBefore": null, "url": null, "memo": null }
+```
+
+- **`title`만 필수다.** 붙박이 입력줄이 엔터 한 번으로 보내는 요청이 이것이다(§13)
+- `category` 생략 시 `TODO`. FE는 「방금 적은 분류」를 실어 보내지만, 서버 기본값도 명세와 같은 자리에 둔다(§11: 애매하면 할 일)
+- `displayOrder`는 서버가 정한다 — **그 분류의 맨 뒤**. 클라이언트가 순서를 계산해 보내면 두 탭에서 동시에 추가할 때 겹친다
+- `quantity`는 `category='BAG'`이 아니면 무시하고 NULL로 저장한다. 400을 내지 않는다 — 분류를 바꾸다 남은 값 때문에 항목 추가가 막히는 편이 더 나쁘다
+
+### PATCH `/api/travel/prep/items/{itemId}`
+
+부분 수정. 체크 토글도 이 엔드포인트다.
+
+```json
+{ "done": true }
+{ "category": "TODO", "title": "환전", "dueDaysBefore": 3, "quantity": null }
+```
+
+- 응답은 **바뀐 항목 + 갱신된 집계**(`total`·`done`·`overdueCount`)를 함께 내린다. 체크 한 번에 진행률·배지·상단 경고가 같이 움직이는데 화면이 그것을 다시 계산하면 서버와 어긋난다
+- `category`가 바뀌면 `displayOrder`를 **새 분류의 맨 뒤**로 다시 매긴다
+- **`dueDaysBefore`는 음수를 받지 않는다**(400). 「출발 3일 후」는 준비가 아니다
+
+### DELETE `/api/travel/prep/items/{itemId}`
+
+즉시 삭제(하드). 되돌리기는 **FE의 5초 대기**로 한다 — 5초 안에 되돌리면 요청 자체가 나가지 않는다(일정 삭제와 같은 `useUndoableAction` 경로).
+
+### PUT `/api/travel/trips/{tripId}/prep/order`
+
+```json
+{ "category": "BAG", "itemIds": [104, 101, 107, …] }
+```
+
+한 분류 안의 전체 순서를 통째로 받는다. **분류를 넘는 이동은 `PATCH`의 `category` 변경**이지 이 엔드포인트가 아니다.
+
+> **자르기 목록 ④번이다**(§17). 순서 API가 없어도 화면은 성립한다 — 새 항목이 맨 뒤에 붙기만 하면 된다.
+
+---
+
+## 11. 경비 **(v2.2)**
+
+### GET `/api/travel/trips/{tripId}/expenses`
+
+여행 화면이 읽는 **읽기 뷰**다. 데이터의 출처는 가계부 원장이고, 여행은 그것을 여행의 문법(출발 전 · N일차 · 도시)으로 다시 묶어 내린다.
+
+```json
+{
+  "tripId": 12, "status": "ONGOING", "todayDayNumber": 4,
+  "budget": { "amount": 800000, "spent": 412000, "scheduled": 80000,
+              "remaining": 388000, "daysLeft": 4, "dailyAllowance": 97000 },
+  "totals": { "spent": 1235000, "scheduled": 80000, "days": 6, "dailyAverage": null },
+  "unsortedCount": 3,
+  "groups": [
+    { "key": "BEFORE", "label": "출발 전", "sum": 820000, "rows": [
+      { "transactionId": 4102, "title": "항공권", "amount": 640000,
+        "fx": null, "status": "CONFIRMED", "uncategorized": false,
+        "occurredOn": "2026-08-30" },
+      { "transactionId": 4211, "title": "숙소 잔금", "amount": 80000,
+        "fx": null, "status": "SCHEDULED", "uncategorized": false,
+        "occurredOn": "2026-10-20" }
+    ] },
+    { "key": "DAY-1", "label": "1일차 · 오사카", "dayNumber": 1,
+      "date": "2026-10-24", "cityName": "오사카", "sum": 32000, "rows": [
+      { "transactionId": 4301, "title": "점심 라멘", "amount": 11300,
+        "fx": { "currency": "JPY", "amount": 1200.00, "rate": 9.4166 },
+        "status": "CONFIRMED", "uncategorized": false, "occurredOn": "2026-10-24" }
+    ] },
+    { "key": "AFTER", "label": "다녀온 뒤", "sum": 0, "rows": [] }
+  ]
+}
+```
+
+**그룹 규칙**
+
+| 조건 | 그룹 |
+|---|---|
+| `occurred_on < start_date` | `BEFORE` — 「출발 전」 |
+| `start_date <= occurred_on <= end_date` | `DAY-N` — 「N일차 · 그 날짜의 기준 도시」 |
+| `occurred_on > end_date` | `AFTER` — 「다녀온 뒤」 |
+
+- **날짜 그룹은 지출이 없어도 내려간다**(빈 날짜는 `sum: 0`). 「아직 적은 게 없어요」를 화면이 그려야 한다. `BEFORE`·`AFTER`는 **비어 있으면 내리지 않는다** — 늘 보이면 여행 중 화면 위아래가 빈 카드로 찬다
+- **도시가 바뀌는 날은 도착 도시 하나로 센다**(§4.4). `arrivingFrom`을 쓰지 않는다 — 하루를 둘로 쪼개면 어느 쪽 합계도 맞지 않는다
+- `TRANSFER`(카드 대금 납부 포함)는 **애초에 조회에서 빠진다**(§4.2). 합계에서만 빼면 목록에는 보이고 합계에는 없는 줄이 생겨 더 헷갈린다
+- `scheduled` = `status='SCHEDULED'`인 여행 연결 지출. **게이지 2층**이 이 값이다
+- `budget`은 **예산이 없으면 통째로 `null`**이다. `amount: 0`을 내리지 않는다 — 화면이 「0원 중 41.2만」을 그리게 된다(§5.3)
+- 여행이 끝났으면 `budget.dailyAllowance`가 `null`이 되고 `totals.dailyAverage`가 채워진다. **두 값이 동시에 차지 않는다**
+- `uncategorized` = `category_id IS NULL`. 「정리할 내역 N건」이 `unsortedCount`다
+
+> **`rows[]`에 편집용 필드를 싣지 않는다.** 행을 누르면 가계부 지출 상세로 간다(`/ledger/transactions/{id}`) — 여행 안에 편집 화면을 두 벌 만들지 않는다(§6).
+
+### PUT `/api/travel/trips/{tripId}/budget`
+
+```json
+{ "amount": 800000 }   → 200 { "amount": 800000 }
+{ "amount": null }     → 200 { "amount": null }    // 예산 해제
+```
+
+- 여행이 갖는 **유일한 경비 쓰기**다. 지출 입력은 가계부 API로 나간다
+- `amount <= 0`은 400(`TRAVEL-ERR-021`). 예산 0은 「안 정함」과 구분되지 않는다 — 해제는 `null`로 한다
+
+### 지출 입력은 가계부 API다
+
+빠른 입력 시트(§6.1)가 보내는 요청은 **`POST /api/ledger/transactions`**이고, 여기에 `tripId`가 붙는다.
+
+```json
+{ "type": "EXPENSE", "occurredOn": "2026-10-27", "assetId": 3,
+  "categoryId": null, "title": null, "tripId": 12,
+  "fx": { "currency": "JPY", "amount": 1200.00, "rate": null } }
+```
+
+- **`categoryId`·`title` 없이 저장된다.** 카테고리를 고르느라 기록을 포기하느니 나중에 채운다(§6.1)
+- `fx.rate`가 `null`이면 서버가 ECB 고시로 채우고 **그 값을 거래에 고정**한다(가계부 §11.1). 조회 시 재계산하지 않는다
+- 통화 기본값(오늘 도시)·결제수단 기본값(직전에 쓴 것)은 **FE가 정한다.** 서버가 「직전」을 추측하면 여행 밖 지출까지 끌어온다
+- 오프라인이면 **입력 자체를 막는다**(§6.2). 큐에 쌓아 나중에 보내지 않는다
+
+---
+
 ## 9. 에러
 
 기존 `ErrorCode`(`GLB-ERR-XXX`) 체계에 여행 도메인 코드를 추가한다.
@@ -705,5 +873,8 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 | **(v2.1)** 숙소 기간 겹침 | 409 | `TRAVEL-ERR-017`. 겹치는 숙소 이름·기간을 함께 반환 |
 | **(v2.1)** 도시 간 이동 일정에 출발 알림 활성화 | 400 | `TRAVEL-ERR-018`. FE가 먼저 비활성으로 막지만 서버도 거른다 |
 | **(v2.1)** 없는 날짜 · 남의 여행 날짜 수정 | 404 | `TRAVEL-ERR-019`. 리소스별 404를 두는 관례(001·006·008·014)를 따른다 |
+| **(v2.2)** 준비 항목 없음 · 남의 여행 항목 | 404 | `TRAVEL-ERR-020` |
+| **(v2.2)** `dueDaysBefore < 0` · 예산 `amount <= 0` | 400 | `TRAVEL-ERR-021`. 예산 해제는 `null`이지 0이 아니다 |
+| **(v2.2)** 오프라인에서 체크·입력 시도 | — | 서버까지 오지 않는다. FE가 컨트롤을 비활성으로 막는다(§6.2 · §13) |
 | 외부 API 실패(Places·날씨·환율) | 200 | **에러로 만들지 않는다.** 폴백값 + `fallback: true`로 화면이 계속 동작해야 한다 |
 | 푸시 구독 만료(410/404) | — | 서버가 구독 행을 삭제하고 조용히 넘어간다 |

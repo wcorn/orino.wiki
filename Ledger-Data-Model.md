@@ -194,7 +194,7 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | installment_id | BIGINT | NULL | 할부 원 거래 |
 | refund_of_id | BIGINT | NULL | 상쇄 대상 원 거래(§4.3) |
 | import_batch_id | BIGINT | NULL | 가져오기 배치 |
-| trip_id | BIGINT | NULL | 여행 연결 (차기 — [D-9](Ledger-Open-Items)) |
+| trip_id | BIGINT | NULL | 여행 연결. **FK→trip(id), ON DELETE SET NULL** — 여행을 지워도 지출은 남고 연결만 끊긴다. `064`~`065`(여행 v2.2)에서 실제로 추가된다 → [여행 D-27](Travel-Open-Items) |
 | fx_currency | CHAR(3) | NULL | 통화 코드. NULL이면 원화 거래 |
 | fx_amount | DECIMAL(18,2) | NULL | 외화 금액 |
 | fx_rate | DECIMAL(18,6) | NULL | **거래 시점에 고정된 환율.** 조회 시점으로 재계산하지 않는다 |
@@ -208,6 +208,7 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 - `idx_ledger_tx_statement (statement_id)` — 청구서 집계
 - `idx_ledger_tx_category_date (member_id, category_id, occurred_on)` — 통계·예산
 - `idx_ledger_tx_uncategorized (member_id, category_id, occurred_on)` — 미분류 정리는 위 인덱스로 커버
+- **`idx_ledger_tx_trip (trip_id, occurred_on)`** — 여행 경비 화면이 읽는 유일한 경로(여행 v2.2, `065`)
 
 **불변 조건 (애플리케이션에서 강제)**
 1. `type='TRANSFER'` ⟺ `counter_asset_id IS NOT NULL` 이고 `asset_id <> counter_asset_id`

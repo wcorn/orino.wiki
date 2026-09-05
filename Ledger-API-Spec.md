@@ -139,7 +139,7 @@
 | PATCH | `/api/ledger/transactions/{id}` | 수정 |
 | DELETE | `/api/ledger/transactions/{id}` | 소프트 삭제 (되돌리기 가능) |
 | POST | `/api/ledger/transactions/{id}/refund` | **상쇄 거래 생성** (전액·부분) |
-| POST | `/api/ledger/transactions/bulk` | 일괄 편집·삭제 |
+| POST | `/api/ledger/transactions/bulk` | 일괄 편집·삭제 · **여행에 붙이기**(`attachTrip`) |
 | GET | `/api/ledger/transactions/suggest?q=` | 내용 자동완성 → 과거의 카테고리·자산 제안 |
 | GET | `/api/ledger/transactions/calendar?month=` | 일별 합계 (과거=실제, 미래=예정) |
 
@@ -151,7 +151,8 @@
 | `filter` | `all` · `confirmed` · `scheduled` | 기본 `all` |
 | `assetId` `categoryId` `tag` `q` | | |
 | `minAmount` `maxAmount` | long | |
-| `excludeTrip` | bool | 여행 제외 (차기) |
+| `tripId` | long | **그 여행에 붙은 거래만** (여행 v2.2). 여행 경비 화면이 쓰는 파라미터다 |
+| `excludeTrip` | bool | 여행 제외 — 평상시 지출만 본다 (여행 v2.2) |
 
 응답은 **날짜 그룹 + 오늘 기준선**이 그려지도록 정렬해 내려준다.
 
@@ -182,13 +183,14 @@
   "assetId": 3, "categoryId": 21, "title": "스타벅스 역삼",
   "memo": null, "tags": ["회사"],
   "installment": { "months": 6, "interestFree": true },
-  "fx": null
+  "fx": null, "tripId": null
 }
 ```
 
 - `occurredOn`이 **미래면 `status='SCHEDULED'`로 저장**하고 응답에 `"savedAs": "SCHEDULED"`를 담는다. 화면은 그 사실을 알려준다
 - `categoryId`는 **생략 가능**(미분류)
 - `type='TRANSFER'`면 `counterAssetId` 필수
+- **`tripId`**(여행 v2.2) — 여행 경비의 빠른 입력 시트가 이 필드를 채워 보낸다. 여행 모듈은 **자기 지출 엔드포인트를 갖지 않는다**(원장은 하나 — §11.2). 없는 여행·남의 여행이면 404
 
 **외화 거래** — `amount`를 보내지 않고 `fx`를 보낸다. 서버가 `round(fx.amount × rate)`로 `amount`를 확정한다.
 
@@ -402,16 +404,27 @@
 | GET/POST/DELETE | `/api/ledger/auto-rules` | 자동 분류 규칙 (v2) |
 | GET/POST | `/api/ledger/points` | 포인트 (v2) |
 
+**`POST /transactions/bulk` — 여행에 붙이기** (여행 v2.2)
+
+```json
+{ "transactionIds": [4102, 4211, …], "attachTrip": 12 }   → 200 { "updated": 13 }
+{ "transactionIds": [ … ],           "attachTrip": null } → 연결 해제
+```
+
+기간으로 걸러 여러 건을 한 번에 붙인다([여행 v2.2 §18](Travel-Spec-v2-2)의 최소 경로). **`type='TRANSFER'`는 화면에서 기본 미선택**이고 「— 여행 경비가 아니에요」를 덧붙인다 — 카드 대금 납부가 여행 경비로 새면 §3-2가 막으려던 이중 계산이 그대로 되살아난다.
+
 `GET /budget` 응답 발췌
 
 ```json
 { "period": "2026-08", "periodStart": "2026-08-01", "periodEnd": "2026-08-31",
   "totalAmount": 2000000, "fixedCostTotal": 17000, "spendable": 1983000,
   "spent": 480000, "scheduled": 120000, "remaining": 1400000,
-  "daysLeft": 3, "dailyAllowance": 466666,
+  "daysLeft": 3, "dailyAllowance": 466666, "tripExpense": 410000,
   "categories": [ { "categoryId": 4, "name": "식비", "amount": 800000,
                     "spent": 480000, "scheduled": 0 } ] }
 ```
+
+`tripExpense`(여행 v2.2)는 그 기간의 **여행 연결 지출 합**이다. **게이지에도 `spent`에도 들어가지 않는다** — 화면은 게이지 아래 「이 달 여행으로 41만 / 월 예산에는 세지 않음」 한 줄로만 쓴다(§9 · [여행 v2.2 §5.2](Travel-Spec-v2-2)). 합계에 넣으면 여행 간 달은 항상 예산 초과가 되고, 아예 안 알리면 합계가 안 맞는 것으로 보인다.
 
 **게이지는 2단이다**([확정 명세 §8.2](Ledger-Spec)) — `spent`가 진한 부분, `scheduled`가 연한 부분.
 `scheduled`는 **`GET /upcoming`과 같은 4출처**에서 오되 **지출만** 센다: 직접 예약만 세면 정기

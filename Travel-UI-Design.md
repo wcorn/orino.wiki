@@ -1,15 +1,16 @@
 # 화면 설계: 여행 (Travel)
 
-> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec) · [결정 기록](Travel-Open-Items)
+> [확정 명세 v2.2](Travel-Spec-v2-2) · [v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec) · [결정 기록](Travel-Open-Items)
 >
 > 이 페이지는 **디자인 핸드오프의 명세를 흡수한 것**이다. 프로토타입 파일은 로컬 산출물이라 여기에 옮겨 보존한다. 수치는 전부 기존 Tailwind 유틸리티/토큰으로 표현 가능한 값이며, **새로 만들 CSS·색·간격은 없다.**
 >
 > | 판 | 프로토타입 | 상태 |
 > |---|---|---|
 > | v2.0 | `Orino Travel.dc.html` (2026-08-07, 단일 도시) | 구현 완료 |
-> | **v2.1** | **`Orino Travel v2.dc.html` (2026-08-09, 다구간)** | **구현 기준** |
+> | v2.1 | `Orino Travel v2.dc.html` (2026-08-09, 다구간) | 구현 완료 |
+> | **v2.2** | **`여행 경비·준비.dc.html` (2026-09-05, 경비 · 준비)** | **구현 기준** |
 >
-> v2.1 델타는 각 화면 절의 **`v2.1`** 표시와 [§9](#9-v21-변경-나머지-화면)에 있다.
+> v2.1 델타는 각 화면 절의 **`v2.1`** 표시와 [§9](#9-v21-변경-나머지-화면)에, v2.2 신규 화면은 [§10](#10-v22-경비--준비)에 있다.
 
 ## 0. 구현 원칙
 
@@ -513,3 +514,122 @@
 | 지도 모드 | `?mode=day\|all` |
 | **검색 기준 도시 (v2.1)** | `?city=` |
 | 도구 탭 | `?tab=fx\|weather` |
+
+---
+
+## 10. v2.2 — 경비 · 준비
+
+[확정 명세 v2.2](Travel-Spec-v2-2)의 화면 결정을 흡수했다. 핸드오프 번들(`README.md` · `github.md` · `여행 경비·준비.dc.html`, 2026-09-05)은 로컬 산출물이라 **여기가 유일한 영구 사본**이다.
+
+> **핸드오프의 「Existing code to build on」을 그대로 따른다.** 셸·사이드바·카드·게이지·바텀시트·토스트·오프라인 배너는 전부 리포에 있다. 새로 만드는 컴포넌트는 **준비 항목 행 하나**뿐이다.
+>
+> 프로토타입에서 **구현 대상이 아닌 것**: 캔버스 프레임 껍데기(라운드 카드·그림자·`1a`/`1b` 배지·프레임 라벨)와 데스크톱/모바일 나란히 배치. 리뷰용 액자다.
+
+### 10.0 공통
+
+| | |
+|---|---|
+| 라우트 | `/travel/trips/:id/prep` · `/travel/trips/:id/expenses` (`router.tsx` · `routeImports.ts`) |
+| 사이드바 | `TRAVEL_NAV_ITEMS`에 **「준비」(`SquareCheckBig`) · 「경비」(`Wallet`)** 추가. 「일정 보드」처럼 **진행 중 여행의 경로**로 연다(`boardPath`와 같은 방식) |
+| 배지 | 「준비」에 기한 지난 개수를 `bg-destructive` 원형 배지로. 가계부 사이드바의 `overdueCount` 패턴 그대로 |
+| 레이아웃 | `mx-auto max-w-[720px] flex flex-col gap-5` |
+| 카드 | `bg-card rounded-xl ring-1 ring-foreground/10`, 패딩 `p-5`(데스크톱) / `p-4`(모바일) |
+| 숫자 | 전부 `tabular-nums`. 음수는 `−`(U+2212) — `features/ledger/lib/money.ts`의 `formatAmount`·`formatFxNote`·`MINUS`·`dDayFrom`을 그대로 쓴다 |
+| 오프라인 | `OfflineBanner` 재사용(문구만 「오프라인 · 준비 조회만 가능합니다」/「오프라인 · 경비 조회만 가능합니다」). 체크박스·입력줄·＋ 비활성 |
+| 쿼리 키 | `travelKeys`에 `prep(tripId)` · `expenses(tripId)` 추가 |
+| 오늘 도시·N일차 | `features/travel/lib/baseCity.ts`의 `cityOn(board.days, today)`에서 파생한다. **`trip.currency`·`trip.timezone`은 v2.1에서 사라졌다** |
+
+### 10.1 S-10 준비 (`/travel/trips/:id/prep`)
+
+```
+┌───────────────────────────────────┐
+│ ← 준비              D-49          │
+├───────────────────────────────────┤
+│  ▓▓▓▓▓▓▓▓▓▓▓▓░░░░  18/24          │
+│  남은 6개 · 기한 지난 것 1개  ⚠    │
+├───────────────────────────────────┤
+│ 서류 (3/3)                     ▾  │
+│ 예약 (4/5)                     ▾  │
+│  ☑ 항공권 발권              🔗    │
+│  ☐ 숙소 잔금 결제      D-14 ⚠     │
+│ 짐 (9/12)                      ▾  │
+│  ☐ 멀티어댑터                     │
+│  ☐ 양말          4                │
+│ 할 일 (2/4)                    ▾  │
+│                                   │
+│ ＋ 추가하고 엔터…                  │
+└───────────────────────────────────┘
+```
+
+1. **PageHeader** — `title="준비"`, `description="10/24 일본 여행 · 출발까지 49일"`. `actions`에 ① 「완료 숨기기」 `Switch` + 라벨(`text-[13px] text-muted-foreground`, gap 8) ② `D-49`(`text-title font-semibold text-primary tabular-nums`)
+2. **전체 진행률 카드** — 헤더 행 `h2 text-sm font-semibold` 「전체 진행률」 / 우측 `18/24`(`text-[22px]/[1.15] font-semibold`). 게이지 `bg-muted h-2.5 rounded-full overflow-hidden` + 채움 `bg-primary`. 하단 `text-[13px] text-muted-foreground` 「남은 6개」, 기한 지난 게 있으면 `text-destructive font-semibold`로 `TriangleAlert`(14) + 「기한 지난 것 1개」
+3. **분류 카드 4개** — `flex flex-col gap-3.5`. 헤더가 **버튼 전체**(접기/펼치기): 좌 아이콘 15 + 이름 `text-[15px] font-semibold` + `3/3`, 우 88×6 미니 게이지(`h-1.5`) + `ChevronDown`/`ChevronRight` 16
+   - 항목 행 `flex items-center gap-2.5 px-4 py-2.5 min-h-11` — `Checkbox`(16, `aria-label`=제목) · 제목 `text-sm flex-1`(체크되면 `text-muted-foreground line-through`) · 수량(짐만) · 기한 `ml-auto text-xs`(지났으면 `text-destructive font-semibold` + `TriangleAlert` 13) · 링크 `Link` 14 · (데스크톱) 삭제 `X` 14
+   - 빈 분류: 완료 숨기기 켬이면 「남은 게 없어요」, 아니면 「아직 적은 게 없어요」
+   - 아이콘: 서류 `FileText` · 예약 `CalendarCheck` · 짐 `Luggage` · 할 일 `ListChecks`
+4. **붙박이 입력줄** — `sticky bottom-0 bg-background border-t pt-3 flex items-center gap-2.5`: `Plus` 16 + `Input`(`h-9`, 모바일 `h-11`, placeholder `추가하고 엔터…  (짐)`) + 안내 「분류는 방금 적은 것을 이어받아요」(모바일 생략)
+5. **항목 편집 시트** — 제목 `text-heading` · 분류 4칩 · **기한은 `[출발] [14] [일 전]` 숫자 입력 하나** · 수량은 짐에서만 활성 · 하단 「삭제」(ghost) / 「저장」
+
+**절대 하지 않는 것**
+
+- **체크해도 자리를 옮기지 않는다.** 취소선 + 흐리게만(v2.2 §13). 목록을 위에서 아래로 훑는 작업이라 순서가 흔들리면 어디까지 했는지 잃는다
+- **날짜 입력을 두지 않는다.** 기한은 D−N 하나뿐이다(§12)
+- **기한 경고에 「무시」를 두지 않는다.** 체크하거나 기한을 옮겨야 사라진다
+
+### 10.2 S-11 경비 (`/travel/trips/:id/expenses`)
+
+1. **PageHeader** — `title="경비"`, `description="10/24 일본 여행 · 4일차 · 오사카"`, actions = 「예산 정하기」(outline) + 「지출 적기」(default)
+2. **예산 카드** — **두 겹 게이지** `bg-muted h-2.5 rounded-full`: 1층 `bg-primary`(쓴 돈), 2층 `color-mix(in oklab, var(--primary) 32%, var(--muted))`(예정). **`features/ledger/lib/balance.ts`의 `gaugeWidths(spent, scheduled, total)`를 그대로 쓴다** — 같은 계산을 두 곳에 적으면 두 화면이 다른 폭을 그린다. `role="img"` + `aria-label`
+   - 「80만 중 41.2만」 `text-[22px]/[1.15] font-semibold` / 우측 「쓴 돈 51% · 예정 10%」
+   - `border-t pt-3` 행: 「남은 4일 · 하루 쓸 수 있는 돈」 / `9.7만`
+   - 각주 「남은 38.8만 ÷ 남은 4일. **카드 대금 납부는 여기 들어가지 않아요.**」
+   - **예산 미설정** — 게이지·하루 사용액·각주를 모두 숨기고 한 줄: 「아직 예산을 정하지 않았어요. 이번 여행에 **41.2만** 썼습니다.」 + 「예산 정하기」(outline sm). **0으로 꾸미지 않는다**(§5.3)
+   - **여행 종료 후** — 같은 자리가 「총 82.3만 / 예산 80만 · 2.3만 초과」 + 「총 6일 · 하루 평균 13.7만」
+3. **미분류 줄**(있을 때만) — `color-mix(in oklab, var(--warning) 18%, var(--card))` `rounded-lg px-3.5 py-3`: `ReceiptText` 16 + 「정리할 내역 3건」 / 우측 「카테고리만 채우면 끝나요」
+4. **날짜 그룹 카드** — 준비의 분류 카드와 **같은 껍데기·같은 헤더 버튼**. 순서는 출발 전 → 1일차 → … → 다녀온 뒤. 헤더에 필요시 `Badge variant="secondary"`(「결제일 그대로」·「오늘」)
+   - 행: 좌 제목(+ `예정`·`정리 필요` 아웃라인 칩) / 우 `¥1,200`(`text-[13px] text-muted-foreground`) + `11,300원`
+   - **행 전체가 가계부 지출 상세 링크다**(`/ledger/transactions/{id}`). 여행 안에 편집 화면을 두 벌 만들지 않는다(§6)
+   - 기본 펼침은 **오늘만**. 프로토타입이 여러 개를 펼쳐 둔 것은 리뷰 편의다
+5. **하단 각주** — 「모든 지출은 가계부 원장에 쌓입니다. 이 화면은 그 위의 읽기 뷰예요 — 줄을 누르면 가계부의 지출 상세가 열립니다.」 이 한 줄이 [§3](Travel-Spec-v2-2)을 화면에서 설명한다
+6. **모바일 FAB** — 우하단 56×56 `rounded-full bg-primary`, `Plus` 24, 그림자 `0 6px 18px color-mix(in oklab, var(--primary) 40%, transparent)`. 데스크톱은 헤더의 「지출 적기」가 같은 역할
+
+### 10.3 빠른 입력 시트
+
+`BottomSheet`(`max-w-[520px]`, 하단 정렬, 180ms) — `title="지출 적기"`, `description="오사카 · 4일차 · 30초 안에 끝나게"`. 순서는 **금액 → 통화 → 카테고리 → 결제수단 → 저장**(§6.1).
+
+- 금액 `Input` `h-13 text-[28px] font-semibold`, `inputMode="numeric"`, autoFocus. 통화 칩 2개(`JPY ¥` / `KRW ₩`)가 오른쪽
+- 환산 줄 「11,300원 · 오늘 환율로 굳습니다」 / 비었으면 「금액을 적으면 원화가 여기 나와요」
+- 카테고리 라벨 뒤 「— 나중에 채워도 돼요」. 칩 5개(식비·교통·관광·쇼핑·숙소), **선택 없이도 저장 가능**
+- 결제수단 라벨 뒤 「— 직전에 쓴 것」. 직전 값이 미리 선택돼 있다
+- 칩: 미선택 `border-border bg-background text-muted-foreground` / 선택 `border-primary bg-primary/10 text-primary font-semibold`, `rounded-full px-3.5 py-2 min-h-9`
+- **기본값은 FE가 정한다** — 통화 = `cityOn(days, today).currency`, 결제수단 = 직전에 쓴 것, N일차·도시 = 날짜에서 자동(사용자가 고르지 않는다)
+- 저장은 **`POST /api/ledger/transactions`**로 나간다. 여행 전용 지출 엔드포인트는 없다
+
+### 10.4 예산 설정 (Modal `size="sm"`)
+
+「여행 예산」 / 「이번 여행에 쓸 총액 하나만 정합니다. 도시별·카테고리별로 나누지 않아요.」 → 총액 `Input`(`h-11 text-xl font-semibold`) + 「원」 → `Alert variant="info"` 「**월 예산과 섞이지 않아요** / 여행 지출은 월 예산 게이지에 들어가지 않습니다. 대신 월 예산 화면에 「이 달 여행으로 41만」을 한 줄로 남겨요.」 → `Modal.Footer submitLabel="저장"`.
+
+### 10.5 바깥에 남는 흔적
+
+| 자리 | 내용 |
+|---|---|
+| **여행 홈 카드**(`FeaturedTripCard`, 「오늘 · 오사카」 줄 아래) | `border rounded-lg px-3 py-2.5` 링크 두 줄 — `Wallet` 15 「예산 80만 중 41.2만」 / 우측 「하루 9.7만」 → 경비 · `SquareCheckBig` 15 「준비 18/24」 / 우측 `text-destructive` `TriangleAlert` + 「기한 지난 것 1개」 → 준비. **예산을 안 정했으면 예산 줄 자체를 숨긴다**(§7) |
+| **가계부 월 예산 화면** | 게이지 아래 `border-t pt-2.5` 한 줄 — `Plane` 14 「이 달 여행으로 41만」 / 우측 「월 예산에는 세지 않음」, 둘 다 `text-muted-foreground`. **게이지 수치에는 포함하지 않는다**(§5.2) |
+| **가계부 「여행에 붙이기」** | 기간으로 걸러 여러 건 선택 → 「고른 13건을 「일본 가을」에 붙입니다」 + 「여행에 붙이기」(sm). **카드 대금 납부 행은 기본 미선택**이고 「— 여행 경비가 아니에요」를 덧붙인다(§4.2 · §18) |
+
+### 10.6 인터랙션
+
+- **체크 토글** — 즉시 반영, 정렬 위치는 그대로
+- **완료 숨기기** — `Switch`. 켜면 체크된 항목을 리스트에서 빼되 **헤더의 `9/12`와 전체 진행률은 그대로**. 숨기는 것과 진행률은 다른 일이다
+- **그룹 접기** — 헤더 버튼 전체가 토글. 준비는 분류별, 경비는 날짜별(기본 오늘만)
+- **붙박이 입력줄** — Enter로 추가하고 **입력만 비운다**(포커스 유지, 시트를 열고 닫지 않는다). 분류는 방금 적은 것을 이어받고, 추가된 분류는 자동으로 펼친다
+- **삭제** — `useUndoableAction` + `toastUndo`(남은 초 표시). **5초 안에 되돌리면 요청 자체가 나가지 않는다**
+- **오프라인** — 볼 수는 있고 적을 수는 없다. **큐잉하지 않는다**(§6.2)
+
+### 10.7 URL이 소유하는 상태 (§9.7에 추가)
+
+| 값 | 파라미터 |
+|---|---|
+| **완료 숨기기 (v2.2)** | `?hideDone=1` |
+
+> 접힘/펼침은 URL에 넣지 않는다 — 분류가 넷, 날짜가 서른이라 파라미터가 화면보다 커진다. 새로고침하면 기본값(준비: 예약·짐 / 경비: 오늘)으로 돌아간다.

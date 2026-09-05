@@ -1,10 +1,12 @@
 # 데이터 모델: 여행 (Travel)
 
-> [확정 명세 v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
+> [확정 명세 v2.2](Travel-Spec-v2-2) · [v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
+>
+> **v2.2(경비 · 준비)에서 여행이 갖는 새 테이블은 `trip_prep_item` 하나뿐이다.** 경비는 테이블을 만들지 않는다 — 원장은 가계부 하나이고 여행은 `ledger_transaction.trip_id`로 연결만 한다 → [§2.11](#211-trip_prep_item-v22-신규) · [§2.12](#212-여행-경비는-테이블이-없다-v22).
 >
 > **v2.1(다구간)로 스키마가 바뀐다.** `trip`에서 목적지 6개 컬럼이 빠지고 `trip_day`·`trip_stay`가 생긴다 → [§2.8](#28-trip_day-v21-신규) · [§2.9](#29-trip_stay-v21-신규) · [§4 마이그레이션](#4-마이그레이션-순서). 아래 `trip`·`travel_place` 표에 v2.1 표시를 달아 두었다.
 >
-> Liquibase: `047-create-travel-tables.yaml`(1·2단계) · `048`·`049`(3단계 푸시) · `050-create-trip-activity-log.yaml`(4단계).
+> Liquibase: `047-create-travel-tables.yaml`(1·2단계) · `048`·`049`(3단계 푸시) · `050-create-trip-activity-log.yaml`(4단계) · `064`·`065`(v2.2).
 > 컨벤션 — 불리언은 **`BIT(1)`**(Hibernate `validate` 호환), 절대시각은 엔티티 `Instant` / DB `DATETIME(6)`, 단일 사용자지만 최상위 엔티티에 **`member_id` 스코프**를 둔다(`Note`·`Moment` 관례).
 >
 > 컬럼명은 **MySQL 8.4 예약어를 피한다.** 예약어를 쓰면 Liquibase가 만드는 DDL과 Hibernate가 만드는 SQL이 문법 오류로 깨진다(`manual` → `manual_entry`로 교체한 이유).
@@ -18,6 +20,9 @@ trip 1 ──< trip_activity ──? travel_place        (activity.place_id, NUL
  │
  ├──< trip_day  ── travel_place                  (v2.1) day.base_place_id, NOT NULL — 날짜의 기준 도시
  ├──< trip_stay ──? travel_place                 (v2.1) stay.place_id, NULL 허용
+ ├──< trip_prep_item                             (v2.2) 준비 항목. 장소도 날짜도 갖지 않는다
+ │
+ └──? ledger_transaction.trip_id                 (v2.2) 여행 경비 — 가계부 원장의 컬럼이다
  │
  └──< push_notification >── push_subscription (발송 시점 조인, FK 아님)
 
@@ -32,6 +37,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `trip` | 여행 1건. 상태(예정/진행 중/완료)는 **저장하지 않고 파생** |
 | `trip_day` | **(v2.1)** 여행 기간의 날짜 1건. 기준 도시를 갖는다. 기간 내 모든 날짜에 반드시 존재 |
 | `trip_stay` | **(v2.1)** 숙소 1건. 기준 도시와 무관하게 체크인~체크아웃 날짜에 붙는다 |
+| `trip_prep_item` | **(v2.2)** 준비 항목 1건. 네 분류 · 체크 · D−N 기한. **날짜도 장소도 갖지 않는다** |
 | `trip_activity` | 일정 1건. `activity_date IS NULL` = **미배정 보관함** |
 | `travel_place` | 장소 캐시. 여행을 넘어 멤버 단위로 재사용 |
 | `travel_move` | (#1208) 두 장소 사이 이동 — 수단·소요시간·편명·예매 링크. 여행을 넘어 재사용 |
@@ -39,6 +45,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `trip_activity_photo` | 기록 사진 0~10장 (MinIO key) |
 | `push_subscription` | 브라우저 푸시 구독. **여행 전용 아님 — 공용** |
 | `push_notification` | 예약된 알림 1건. 발송 스케줄러가 폴링 |
+| ~~`trip_expense`~~ | **만들지 않는다.** 여행 경비는 `ledger_transaction`이 갖고 `trip_id`로 연결한다([§2.12](#212-여행-경비는-테이블이-없다-v22)) |
 
 ---
 
@@ -60,6 +67,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | ~~lat~~ / ~~lng~~ | DECIMAL(10,7) | | **v2.1 삭제** → 날짜별 기준 도시 좌표로 날씨 조회 |
 | default_notify_minutes | INT | NOT NULL, DEFAULT 15 | 여행 단위 기본 알림 시점(§1.2) |
 | morning_summary_enabled | BIT(1) | NOT NULL, DEFAULT b'0' | 아침 요약 알림(§4.3) |
+| budget_amount | BIGINT | NULL | **(v2.2)** 여행 단위 예산 총액(원). **NULL = 예산 미설정** — 0과 다르다(v2.2 §5.3: 안 정했으면 줄을 숨긴다). 카테고리·도시로 쪼개지 않는다 |
 | created_at / updated_at | DATETIME(6) | NOT NULL | JPA Auditing |
 
 인덱스
@@ -197,8 +205,8 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | id | BIGINT | PK, AI | |
 | member_id | BIGINT | NOT NULL | |
 | trip_id | BIGINT | FK→trip(id), NOT NULL, **ON DELETE CASCADE** | |
-| activity_id | BIGINT | FK→trip_activity(id), NULL, **ON DELETE CASCADE** | 아침 요약은 NULL |
-| type | VARCHAR(20) | NOT NULL | `ACTIVITY` · `DEPARTURE` · `MORNING_SUMMARY` |
+| activity_id | BIGINT | FK→trip_activity(id), NULL, **ON DELETE CASCADE** | 아침 요약·준비 알림은 NULL |
+| type | VARCHAR(20) | NOT NULL | `ACTIVITY` · `DEPARTURE` · `MORNING_SUMMARY` · **`PREP_REMINDER`(v2.2)** |
 | target_date | DATE | NULL | 아침 요약이 가리키는 날짜 |
 | scheduled_at | DATETIME(6) | NOT NULL | **UTC 절대시각.** 벽시계 시각을 ~~`trip.timezone`~~ → **v2.1: 해당 날짜 `trip_day`의 기준 도시 타임존**으로 환산한 결과. 아침 요약은 도시가 바뀌는 날이면 **전날 날짜의 타임존**을 쓴다 |
 | status | VARCHAR(20) | NOT NULL | `PENDING` · `SENT` · `FAILED` · `CANCELED` |
@@ -289,6 +297,51 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 - **`mode`에 나라 고유명을 넣지 않는다.** `신칸센`을 값으로 박으면 일본 밖에서 쓸 수 없고, 다음엔 `TGV`·`KTX` 요청이 이어진다. 분류는 범용으로 두고 구체적인 이름은 `name`으로 내린다. `OTHER`가 있어 케이블카·툭툭도 적을 자리가 있다.
 - 숙소로 가는 이동도 **같은 테이블**이다 — 도착지가 숙소의 `place_id`일 뿐이다.
 
+### 2.11 trip_prep_item **(v2.2 신규)**
+
+출발까지 챙길 것 하나. **네 분류 안에서만 산다** — 다섯 번째 분류를 만들지 않는다(v2.2 §11).
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | BIGINT | PK, AI | |
+| trip_id | BIGINT | FK→trip(id), NOT NULL, **ON DELETE CASCADE** | 여행에 종속된다. 여행을 지우면 준비 목록도 사라진다 |
+| member_id | BIGINT | NOT NULL | 다른 최상위 엔티티와 같은 스코프 관례 |
+| category | VARCHAR(20) | NOT NULL | `DOCUMENT` · `BOOKING` · `BAG` · `TODO` — **애매하면 `TODO`** |
+| title | VARCHAR(100) | NOT NULL | |
+| done | BIT(1) | NOT NULL, DEFAULT b'0' | 체크 여부. **정렬에 관여하지 않는다**(§13: 체크해도 자리를 옮기지 않는다) |
+| quantity | INT | NULL | **`BAG`에서만 쓴다.** 다른 분류에 값이 있으면 저장 시 NULL로 떨군다 |
+| due_days_before | INT | NULL | **출발 D−N.** 절대 날짜를 저장하지 않는다(§12) |
+| url | VARCHAR(500) | NULL | 예약 확인 링크 |
+| memo | VARCHAR(500) | NULL | |
+| display_order | INT | NOT NULL | 분류 안에서의 순서. 새 항목은 그 분류의 맨 뒤 |
+| created_at / updated_at | DATETIME(6) | NOT NULL | JPA Auditing |
+
+인덱스: `idx_prep_trip_category_order (trip_id, category, display_order)` — 화면이 분류별로 읽는 유일한 경로다.
+
+> **기한을 `DATE`로 저장하지 않는다.** 출발일을 하루 당기는 순간 「10월 10일까지」는 조용히 하루 늦은 기한이 된다 — 화면은 멀쩡해 보이고 아무도 모른다. `due_days_before`면 기간을 바꿔도 따라 움직이고, **되돌릴 것이 없다**(재계산 연쇄가 생기지 않는다).
+>
+> 그 대가로 **기한 지남 판정이 조회 시 파생**이다: `dueDate = trip.start_date − due_days_before`, `overdue = !done && dueDate < today(첫날 기준 도시 tz)`. DB에 인덱스를 걸 수 없지만 한 여행의 항목은 수십 개라 문제가 되지 않는다.
+>
+> **`done`을 `checked_at DATETIME`으로 두지 않는다.** 언제 체크했는지 쓰는 화면이 없다. 안 읽는 값을 저장하면 다음 사람이 그걸로 정렬해도 되는 줄 안다.
+
+### 2.12 여행 경비는 테이블이 없다 **(v2.2)**
+
+`trip_expense`를 만들지 않는다. **원장은 가계부 하나뿐이다**(v2.2 §3 · 가계부 §3-10).
+
+여행 경비 = `ledger_transaction` 중 `trip_id`가 이 여행인 행. 그 컬럼 하나가 v2.2 경비의 전부다.
+
+| 컬럼 | 위치 | 설명 |
+|---|---|---|
+| `trip_id` | `ledger_transaction` | **FK→trip(id), NULL, ON DELETE SET NULL** — 여행을 지워도 지출은 남고 연결만 끊긴다(v2.2 §3) |
+| `budget_amount` | `trip` | 여행 예산. 가계부의 `ledger_budget`에 넣지 않는다([D-28](Travel-Open-Items)) |
+
+- 인덱스 `idx_ledger_tx_trip (trip_id, occurred_on)` — 경비 화면이 읽는 유일한 경로다
+- **집계는 `amount`(원화 환산액)로만 한다.** `fx_*` 3개는 표시용이자 근거다(가계부 §11.1)
+- **`type='TRANSFER'`는 합계에서 빠진다.** 카드 대금 납부(`source='CARD_PAYMENT'`)가 여행 경비로 새는 것을 여기서 막는다(v2.2 §4.2 · 가계부 원장 불변식 2·5를 그대로 쓴다)
+- 「출발 전 / N일차·도시 / 다녀온 뒤」 그룹은 `occurred_on`과 `trip_day`로 **조회 시 파생**한다. 그룹 라벨을 저장하면 기준 도시를 바꿨을 때 조용히 옛 도시가 남는다
+
+> 이 결정의 대가는 **여행 도메인이 가계부 도메인을 읽는다**는 것이다. 방향을 한쪽으로 고정한다 — 여행 → 가계부만 있고 그 반대는 없다([아키텍처 §11](Travel-Architecture) · [D-27](Travel-Open-Items)).
+
 ---
 
 ## 3. 파생 규칙 (저장하지 않는 값)
@@ -303,6 +356,11 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | **대표 국가** | 날짜들의 기준 도시 `country_code` 집합 | BE |
 | ~~이동시간~~ | **파생이 아니다**(#1208) — `travel_move`에 사용자가 적은 값을 읽는다 | BE, 보드 응답에 포함 |
 | 오프라인 저장 용량 | Cache Storage / IndexedDB 실측(`navigator.storage.estimate()`) | FE (S-09) |
+| **준비 기한 (v2.2)** | `start_date − due_days_before` | BE `PrepItemView` · FE `lib/prep.ts` |
+| **기한 지남 개수 (v2.2)** | `!done && dueDate < today(첫날 기준 도시 tz)` | 동일. 사이드바 배지가 같은 값을 읽는다 |
+| **진행률 (v2.2)** | 전체 `done/total` + 분류별 `done/total` | 동일 |
+| **여행 경비 그룹·합계 (v2.2)** | `occurred_on` vs 여행 기간 → 출발 전 / N일차(기준 도시) / 다녀온 뒤 | BE `TripExpenseAssembler` |
+| **하루 쓸 수 있는 돈 (v2.2)** | `(budget_amount − spent) ÷ 남은 날짜`. 예산이 NULL이면 **계산하지 않는다** | 동일 |
 
 > 런타임 캐시 이름(`travel-api`)은 `shared/lib/cacheNames.ts` 한 곳에 둔다. 서비스워커와 설정 화면이 각자 문자열을 들면 한쪽만 고쳤을 때 **화면은 "저장된 것 없음"이라 하고 캐시는 계속 쌓인다**.
 
@@ -318,6 +376,14 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | `052-drop-travel-place-photo-columns.yaml` | — | 장소 사진 컬럼 제거 (D-16, #1117) |
 | **`053-travel-multi-city.yaml`** | **v2.1-1** | **아래 순서를 한 파일에 담는다** |
 | `054-create-travel-move.yaml` | — | `travel_move` (#1208). **백필 없음** — 자동 계산값은 Redis 캐시였고 캐시는 진실이 아니다. 배포 직후 모든 구간이 빈 상태로 시작한다 |
+| **`064-create-trip-prep-item.yaml`** | **v2.2-1** | `trip_prep_item` 생성 + `trip.budget_amount` 컬럼 추가. **백필 없음** — 준비 목록은 처음부터 비어 있는 것이 맞다(템플릿을 만들지 않기로 했다, §15) |
+| **`065-add-trip-id-to-ledger-transaction.yaml`** | **v2.2-2** | `ledger_transaction.trip_id` + `idx_ledger_tx_trip`. **가계부 스키마를 여행이 고치는 유일한 파일**이다 |
+
+> **`064`에 `trip.budget_amount`를 같이 넣는다.** 준비만 먼저 나가는 단계(§16)에서 예산 컬럼은 아무도 안 읽지만, 여행 테이블을 두 번 ALTER 하는 것보다 낫다. NULL 허용이라 기존 행에 영향이 없다.
+>
+> **`065`는 컬럼 추가와 인덱스뿐이고 백필이 없다.** 이미 적힌 지출에 여행을 붙이는 것은 마이그레이션이 아니라 사용자의 선택이다(§18의 「여행에 붙이기」). 자동으로 기간을 걸어 붙이면 여행 기간에 낸 통신비까지 여행 경비가 된다.
+>
+> `rollback`은 컬럼·인덱스 DROP이면 충분하다. **다만 롤백하면 붙여둔 연결이 전부 사라진다** — 지출 자체는 남지만 어떤 여행 것이었는지는 복구되지 않는다.
 
 ### 4.1 `053` 안의 순서 (v2.1)
 
