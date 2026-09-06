@@ -742,17 +742,23 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
   "tripId": 12, "startDate": "2026-10-24", "dday": 49,
   "total": 24, "done": 18, "overdueCount": 1,
   "groups": [
-    { "category": "DOCUMENT", "total": 3, "done": 3, "items": [ … ] },
-    { "category": "BOOKING", "total": 5, "done": 4, "items": [
-      { "id": 91, "title": "항공권 발권", "done": true, "quantity": null,
-        "dueDaysBefore": null, "dueDate": null, "overdue": false,
-        "url": "https://…", "memo": null, "displayOrder": 0 },
-      { "id": 92, "title": "숙소 잔금 결제", "done": false, "quantity": null,
-        "dueDaysBefore": 14, "dueDate": "2026-10-10", "overdue": false,
-        "url": null, "memo": null, "displayOrder": 1 }
+    { "category": "DOCUMENT", "total": 3, "done": 3, "sections": [ … ] },
+    { "category": "BOOKING", "total": 5, "done": 4, "sections": [
+      { "label": null, "total": 5, "done": 4, "items": [
+        { "id": 91, "title": "항공권 발권", "done": true, "sectionLabel": null,
+          "quantity": null, "dueDaysBefore": null, "dueDate": null,
+          "overdue": false, "url": "https://…", "memo": null, "displayOrder": 0 },
+        { "id": 92, "title": "숙소 잔금 결제", "done": false, "sectionLabel": null,
+          "quantity": null, "dueDaysBefore": 14, "dueDate": "2026-10-10",
+          "overdue": false, "url": null, "memo": null, "displayOrder": 1 }
+      ] }
     ] },
-    { "category": "BAG", "total": 12, "done": 9, "items": [ … ] },
-    { "category": "TODO", "total": 4, "done": 2, "items": [ … ] }
+    { "category": "BAG", "total": 12, "done": 9, "sections": [
+      { "label": null, "total": 2, "done": 0, "items": [ … ] },
+      { "label": "캐리어", "total": 8, "done": 7, "items": [ … ] },
+      { "label": "기내백", "total": 2, "done": 2, "items": [ … ] }
+    ] },
+    { "category": "TODO", "total": 4, "done": 2, "sections": [ … ] }
   ]
 }
 ```
@@ -760,18 +766,24 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 - `dueDate`·`overdue`·`dday`는 **파생값**이다. 저장하지 않는다(§12 · [데이터 모델 §2.11](Travel-Data-Model))
 - 기준 시각은 **첫날 기준 도시의 오늘**이다. 여행 상태·D-day와 같은 기준을 쓴다 — 여기만 서버 로컬 날짜를 쓰면 출발 전날 밤에 화면과 알림이 하루 어긋난다
 - `overdueCount`는 **전체 기준 하나**다. 사이드바 배지와 화면 상단이 같은 값을 읽는다
+- **항목은 묶음을 거쳐서만 실린다**([#1358](https://github.com/wcorn/orino/issues/1358)). `groups[].items`는 없다 — 두 벌이 되는 순간 어느 쪽이 진짜 순서인지가 매번 질문이 된다
+  - `label: null`이 「묶음 없음」이고 **항상 맨 앞**이다. 묶음을 안 쓰는 분류는 이 묶음 하나만 오고, 그때 화면은 소제목을 그리지 않는다
+  - 이름 붙은 묶음의 차례는 **그 안의 최소 `displayOrder`**다(서버가 정렬해 내린다 — 저장된 순서 값이 아니다)
+  - **빈 묶음은 내려가지 않는다.** 분류 카드와 다른 점이다 — 분류는 넷으로 고정이라 빈 카드도 자리를 갖지만, 묶음은 항목이 만든 것이라 마지막 항목이 나가면 사라진다
+  - 묶음 이름은 **항목에도** 실린다(`sectionLabel`). 편집 시트가 항목 하나만 들고 열리고 수정 요청도 항목 단위라, 지금 무슨 묶음인지를 항목이 말할 수 있어야 한다
 
 ### POST `/api/travel/trips/{tripId}/prep/items`
 
 ```json
-{ "category": "BAG", "title": "멀티어댑터", "quantity": null,
-  "dueDaysBefore": null, "url": null, "memo": null }
+{ "category": "BAG", "title": "멀티어댑터", "sectionLabel": "캐리어",
+  "quantity": null, "dueDaysBefore": null, "url": null, "memo": null }
 ```
 
 - **`title`만 필수다.** 붙박이 입력줄이 엔터 한 번으로 보내는 요청이 이것이다(§13)
 - `category` 생략 시 `TODO`. FE는 「방금 적은 분류」를 실어 보내지만, 서버 기본값도 명세와 같은 자리에 둔다(§11: 애매하면 할 일)
 - `displayOrder`는 서버가 정한다 — **그 분류의 맨 뒤**. 클라이언트가 순서를 계산해 보내면 두 탭에서 동시에 추가할 때 겹친다
 - `quantity`는 `category='BAG'`이 아니면 무시하고 NULL로 저장한다. 400을 내지 않는다 — 분류를 바꾸다 남은 값 때문에 항목 추가가 막히는 편이 더 나쁘다
+- `sectionLabel`(≤30자)은 생략하면 「묶음 없음」이다. **앞뒤 공백은 다듬고, 공백뿐이면 NULL**로 저장한다 — 이름 하나가 곧 묶음이라 「캐리어 」가 따로 서면 목록에 같은 이름의 소제목이 둘 생긴다. 새 항목은 분류의 맨 뒤이자 그 묶음의 맨 뒤다
 
 응답은 `PATCH`와 **같은 모양**이다. 항목 하나가 늘면 진행률도 함께 움직이므로 집계를 다시 세어 내린다.
 
@@ -792,13 +804,17 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 ```json
 { "done": true }
 { "category": "TODO", "title": "환전", "dueDaysBefore": 3 }
-{ "clear": ["DUE_DAYS_BEFORE"] }
+{ "sectionLabel": "캐리어" }
+{ "clear": ["DUE_DAYS_BEFORE", "SECTION_LABEL"] }
 ```
 
 - **보낸 것만 바꾼다.** 체크 토글이 `{"done": true}` 하나로 나가는데 나머지를 「안 보냈으니 지운다」로 읽으면 제목까지 날아간다
-- 그래서 **비우는 것은 따로 말한다** — `clear`에 이름을 적은 칸만 NULL이 된다(`QUANTITY`·`DUE_DAYS_BEFORE`·`URL`·`MEMO`). 편집 시트에서 기한 칸을 비우는 것과 기한을 그대로 두는 것은 다른 일이고, 값만으로는 그 둘을 구별할 수 없다. 자산 수정의 `clearGroup`과 같은 규칙인데 지울 수 있는 칸이 넷이라 목록으로 받는다
+- 그래서 **비우는 것은 따로 말한다** — `clear`에 이름을 적은 칸만 NULL이 된다(`QUANTITY`·`DUE_DAYS_BEFORE`·`URL`·`MEMO`·`SECTION_LABEL`). 편집 시트에서 기한 칸을 비우는 것과 기한을 그대로 두는 것은 다른 일이고, 값만으로는 그 둘을 구별할 수 없다. 자산 수정의 `clearGroup`과 같은 규칙인데 지울 수 있는 칸이 넷이라 목록으로 받는다
 - 응답은 **바뀐 항목 + 갱신된 집계**(`total`·`done`·`overdueCount`)를 함께 내린다. 체크 한 번에 진행률·배지·상단 경고가 같이 움직이는데 화면이 그것을 다시 계산하면 서버와 어긋난다
 - `category`가 바뀌면 `displayOrder`를 **새 분류의 맨 뒤**로 다시 매긴다. 분류와 수량을 함께 보내면 **분류를 먼저** 적용한다 — 순서가 뒤집히면 「짐으로 옮기면서 수량 4」가 옛 분류로 판정돼 수량만 사라진다
+- **`sectionLabel`이 바뀌면 그 묶음의 맨 뒤**로 다시 매긴다 — 분류 이동과 같은 규칙이다. 옛 자리를 들고 가면 「캐리어」로 옮긴 항목이 캐리어 한가운데에 나타나 방금 누른 줄을 다시 찾게 된다. **같은 이름을 다시 보내면 자리는 그대로**다(앞뒤 공백은 같은 이름으로 본다) — 제목만 고쳐 저장했는데 순서가 흔들리면 목록이 제멋대로 움직이는 것으로 읽힌다
+- 분류와 묶음을 **함께** 보내면 자리는 새 분류의 맨 뒤 하나다. 분류 이동이 이미 맨 뒤를 줬으므로 묶음 때문에 또 매기지 않는다
+- **분류가 바뀌어도 `sectionLabel`은 남는다.** 수량과 반대다 — 수량은 짐 전용이라고 우리가 정의한 값이고, 묶음은 사용자가 적은 말이다
 - **`dueDaysBefore`는 음수를 받지 않는다**(400 `TRAVEL-ERR-023`). 「출발 3일 후」는 준비가 아니다
 
 ### DELETE `/api/travel/prep/items/{itemId}`

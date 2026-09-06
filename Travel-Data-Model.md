@@ -309,6 +309,7 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | category | VARCHAR(20) | NOT NULL | `DOCUMENT` · `BOOKING` · `BAG` · `TODO` — **애매하면 `TODO`** |
 | title | VARCHAR(100) | NOT NULL | |
 | done | BIT(1) | NOT NULL, DEFAULT b'0' | 체크 여부. **정렬에 관여하지 않는다**(§13: 체크해도 자리를 옮기지 않는다) |
+| section_label | VARCHAR(30) | NULL | **(v2.2 · #1358)** 분류 안의 묶음 이름(「캐리어」·「기내백」). NULL이면 묶음 없음 |
 | quantity | INT | NULL | **`BAG`에서만 쓴다.** 다른 분류에 값이 있으면 저장 시 NULL로 떨군다 |
 | due_days_before | INT | NULL | **출발 D−N.** 절대 날짜를 저장하지 않는다(§12) |
 | url | VARCHAR(500) | NULL | 예약 확인 링크 |
@@ -323,6 +324,10 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 > 그 대가로 **기한 지남 판정이 조회 시 파생**이다: `dueDate = trip.start_date − due_days_before`, `overdue = !done && dueDate < today(첫날 기준 도시 tz)`. DB에 인덱스를 걸 수 없지만 한 여행의 항목은 수십 개라 문제가 되지 않는다.
 >
 > **`done`을 `checked_at DATETIME`으로 두지 않는다.** 언제 체크했는지 쓰는 화면이 없다. 안 읽는 값을 저장하면 다음 사람이 그걸로 정렬해도 되는 줄 안다.
+>
+> **묶음에 테이블을 만들지 않는다**(`section_label`, [#1358](https://github.com/wcorn/orino/issues/1358) · [D-41](Travel-Open-Items)). 묶음이 갖는 것은 이름뿐이고, 마지막 항목이 나가면 그대로 사라져야 한다 — 행으로 만들면 아무도 안 쓰는 빈 묶음이 남고 그걸 지우는 화면을 또 만들게 된다.
+>
+> **묶음의 순서 컬럼도 두지 않는다.** 묶음의 자리는 **그 안의 최소 `display_order`**에서 조회 시 나온다(「묶음 없음」만 예외로 맨 앞). 순서를 따로 저장하면 항목을 옮길 때마다 둘을 맞춰야 하고, 어긋난 것이 화면에는 보이지 않는다. `idx_prep_trip_category_order`를 그대로 타므로 인덱스도 늘지 않는다.
 
 ### 2.12 여행 경비는 테이블이 없다 **(v2.2)**
 
@@ -377,6 +382,7 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | **`053-travel-multi-city.yaml`** | **v2.1-1** | **아래 순서를 한 파일에 담는다** |
 | `054-create-travel-move.yaml` | — | `travel_move` (#1208). **백필 없음** — 자동 계산값은 Redis 캐시였고 캐시는 진실이 아니다. 배포 직후 모든 구간이 빈 상태로 시작한다 |
 | **`064-create-trip-prep-item.yaml`** | **v2.2-1** | `trip_prep_item` 생성 + `trip.budget_amount` 컬럼 추가. **백필 없음** — 준비 목록은 처음부터 비어 있는 것이 맞다(템플릿을 만들지 않기로 했다, §15) |
+| **`066-add-prep-section-label.yaml`** | **v2.2 후속** | `trip_prep_item.section_label` 추가([#1358](https://github.com/wcorn/orino/issues/1358)). **백필 없음** — 기존 항목은 전부 「묶음 없음」이고, 그 상태의 화면은 넣기 전과 같다 |
 | **`065-add-trip-id-to-ledger-transaction.yaml`** | **v2.2-2** | `ledger_transaction.trip_id` + `idx_ledger_tx_trip`. **가계부 스키마를 여행이 고치는 유일한 파일**이다 |
 
 > **`064`에 `trip.budget_amount`를 같이 넣는다.** 준비만 먼저 나가는 단계(§16)에서 예산 컬럼은 아무도 안 읽지만, 여행 테이블을 두 번 ALTER 하는 것보다 낫다. NULL 허용이라 기존 행에 영향이 없다.
