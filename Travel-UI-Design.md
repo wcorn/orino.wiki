@@ -146,7 +146,7 @@
 - 좌: `ArrowLeft` ghost icon-sm + (제목 `text-heading font-semibold truncate`, 아래 `text-caption text-muted-foreground`)
   - **v2.1** 부제에 그날 도시가 들어간다 — 진행 중 오늘 `현지 09:42 · 교토 · Asia/Tokyo · JPY` / 그 외 `교토 · Asia/Tokyo · JPY` / 보관함 `미배정 보관함` / 완료 여행 `기록 모드 · Asia/Tokyo`
   - 기기 타임존과 **오프셋이 0이면 시각 부분만 숨긴다**(도시·타임존은 남긴다)
-- 우: ghost icon-sm 3개 — `Map` 16(지도, 오프라인 시 disabled) · `Wrench` 16(도구) · `MoreVertical` 16(`Menu` — **기준 도시 변경**(v2.1) / 구간 수정 / 알림 설정 / 여행 삭제(destructive))
+- 우: ghost icon-sm 3개 — `Map` 16(지도, 오프라인 시 disabled) · `Wrench` 16(도구) · `MoreVertical` 16(`Menu` — **기준 도시 변경**(v2.1) / **다른 날짜와 교체**(#1368) / 구간 수정 / 알림 설정 / 여행 삭제(destructive))
 
 **오프라인 배너** (헤더 바로 아래): `flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[13px] text-muted-foreground` + `WifiOff` 14 + "오프라인 · 일정 조회만 가능합니다"
 
@@ -384,6 +384,7 @@
 | Toaster 실행취소 확장 | `components/Toaster.tsx`, `shared/lib/toast.ts` | 액션 버튼 + 5초 타이머 지원. ✅ 구현 완료 |
 | **(v2.1)** `LegEditor` / `LegRow` / `LegSumBar` | `features/travel/trip/` | S-03 구간 입력 |
 | **(v2.1)** `BaseCitySheet` | `features/travel/board/` | 날짜 탭 롱프레스 → 기준 도시 변경 |
+| **(#1368)** `SwapDaySheet` | `features/travel/board/` | 여행 메뉴 → 하루 통째로 교체할 날짜 고르기. **건너올 일정 수를 함께 보여준다** — 맞바꾸면 저쪽 일정이 이쪽으로 오는 것이라, 고르기 전에 무엇이 오는지 보여야 한다. 비어 있는 날짜는 `비어 있음`이라 적어 교체가 아니라 통째 이동임을 미리 알린다 |
 | **(v2.1)** `StayBadge` / `StaySheet` / `StayFormSheet` | `features/travel/stay/` | 숙소 배지·상세 시트·입력. ✅ 구현 완료(#1143) — **무엇을 보여줄지는 배지가 정하지 않는다.** 위는 체크아웃 우선, 아래는 위와 다를 때만이라는 우선순위는 날짜를 아는 쪽의 판단이라 `lib/stayBadge.ts`가 갖는다 |
 | **(v2.1)** `StayMoveRow` | `features/travel/board/` | 숙소 이동 행. ✅ 구현 완료(#1143) — **탭할 것이 없다.** 목적지는 배지가 열어 주므로 여기서 또 시트를 열면 같은 숙소로 가는 문이 두 개가 된다 |
 | ~~**(v2.1)** `CityMoveRow`~~ | — | **만들지 않았다(#1142).** 그리고 #1208에서 `도시 이동` 갈래 자체가 없어졌다 |
