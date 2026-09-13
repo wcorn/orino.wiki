@@ -697,6 +697,8 @@ multipart/form-data
   "overdraft": { "limitAmount": 10000000, "interestDay": 99, "annualRate": 6.200 } }
 ```
 
+- **종류를 떼는 것**은 `PATCH {"clearSavingsKind": true}`다 — `clearGroup`과 같은 방식이다. `savingsKind: null`은 「안 보냄」과 구분되지 않는다. 떼어도 적어 둔 청약홈 기준값은 남아, 다시 청약으로 돌리면 그대로 이어진다
+- 자산 한 줄(`AssetView`)에 **`savingsKind`**와 **`subscriptionCount`**(인정 회차 추정)가 붙는다(#1389). 목록 부제 `40회 인정 (추정)`이 자산마다 인정 현황을 따로 부르지 않게 한다. 청약이 아니거나 기준값이 없으면 `null` — **0회와 「모른다」는 다르다**
 - `GET /assets`의 요약에 부채 브레이크다운이 붙는다: `liabilities: { card: …, installment: …, loan: …, overdraft: … }`. **음수 마통은 `totalAssets`에 0으로 들어간다**
 - `deleteBlockers`에 `"SETTLEMENT"`가 추가된다 — 처리 기록이 있는 대출·마통은 해지만 열린다
 - `LOAN` 자산의 `balance`는 `null`, 대신 `principalRemaining`을 준다. **0과 「해당 없음」은 다르다**(`LedgerBalances` 규칙)
@@ -730,6 +732,11 @@ multipart/form-data
 ```
 
 > `before`는 **바꾸기 직전의 추정값**이다. 화면은 이 차이를 한 번 보여준다 — 기준값을 조용히 덮으면 추정이 틀렸다는 사실도 함께 사라진다.
+> **처음 적을 때는 `before: null`**이다. 비교할 추정이 없었으므로 차이 Alert도 없다. `after`는 새 기준값에 기준 월 이후 원장을 더해 다시 센 추정이다(기준 월이 이번 달이면 기준값 그대로).
+
+- `months`는 **오래된 달이 앞**이다. 입금이 없는 이번 달은 `flag: null`로 행만 있다
+- 월 입금은 **확정 이체**만 센다(`type=TRANSFER` · `counterAssetId=청약` · `CONFIRMED` · 지우지 않은 것). 이자 수입·조정 거래·예정 이체는 빠진다
+- 일반 예·적금 · 다른 유형에 이 두 API를 부르면 `400 LDG-ERR-040`
 
 ### 10.3 대출
 

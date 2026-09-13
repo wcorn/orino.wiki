@@ -486,7 +486,8 @@ PUT을 끝냈지만 첨부 요청이 아직 안 온 창이 실재하고, 유예 
 - **v1 changeset에 신용카드 컬럼을 미리 넣지 않는다.** Hibernate `validate`가 통과하는 최소 집합만 각 단계에 넣는다
 - `ledger_transaction`의 `fx_currency`·`fx_amount`·`fx_rate`는 **`057`에 함께 넣는다**([D-9](Ledger-Open-Items) 결정). `trip_id`만 차기 changeset으로 미룬다 — 컬럼만 서 있고 값이 없는 상태를 만들지 않는다
 - FK는 걸되 `ON DELETE`를 쓰지 않는다 — 원장은 지우지 않고 상쇄하기 때문에 캐스케이드가 발동할 일이 없어야 한다
-- 청약·대출(§7)은 **`068-add-ledger-subscription-loan.yaml`** 하나다(현행 최신 `067-add-place-admin-area.yaml`). `ledger_asset.savings_kind` 컬럼 + 5개 테이블
+- 청약(§7.1)은 **`068-add-ledger-housing-subscription.yaml`**이다(#1389) — `ledger_asset.savings_kind` 컬럼 + `ledger_housing_subscription`. 대출·마이너스통장(§7.2~§7.6)은 **다음 번호로 따로** 온다. 위의 「각 단계에 validate가 통과하는 최소 집합만」 원칙대로, 값이 생기기 전의 표를 청약 PR에서 먼저 세우지 않았다
+- `ledger_housing_subscription.asset_id`에는 FK를 건다. 그래서 **기준값만 적은 청약을 지울 때는 기준값 행을 먼저 지운다** — 기준값은 원장이 아니라 외부 조회 값이라(D-18) 삭제를 막는 근거(`deleteBlockers`)가 아니다
 
 ## 7. 테이블 (청약 · 대출 · 마이너스통장)
 
