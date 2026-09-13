@@ -582,7 +582,11 @@ multipart/form-data
   "files": [
     { "fileIndex": 0, "fileName": "2026-01.csv", "totalRows": 41,
       "duplicateCount": 1, "errorCount": 0,
-      "rows": [ { "rowNumber": 12, "duplicateOf": 8801, "duplicateOfRow": null } ] },
+      "rows": [ { "rowNumber": 12, "duplicateOf": 8801,
+                  "duplicateOfTransaction": { "id": 8801, "occurredOn": "2026-01-09",
+                    "type": "EXPENSE", "amount": 5500, "title": "스타벅스 역삼",
+                    "assetName": "급여통장" },
+                  "duplicateOfRow": null } ] },
     { "fileIndex": 1, "fileName": "2026-02.csv", "totalRows": 38,
       "duplicateCount": 1, "errorCount": 0,
       "rows": [ { "rowNumber": 3, "duplicateOf": null,
@@ -591,6 +595,11 @@ multipart/form-data
   "totalRows": 79, "duplicateCount": 2, "errorCount": 0
 }
 ```
+
+**같아 보이는 거래는 id만이 아니라 내용까지 온다**(#1385). `duplicateOfTransaction`은 견줄 때 쓴 값
+(날짜·유형·금액·내용·자산)이다 — id만 주면 사람은 그 거래를 따로 열어 봐야 판단할 수 있다.
+`duplicateOf`가 없으면 비어 있다. 앞 파일 줄(`duplicateOfRow`)은 같은 응답 안에 그 줄이 이미 있어
+따로 싣지 않는다 — 화면이 `files[fileIndex].rows`에서 찾아 쓴다.
 
 줄 번호는 **파일 안에서** 센다 — 합쳐 놓으면 3번 줄이 여러 개가 되어 어느 파일의 3번인지 말할 수
 없다. 넣을 줄을 고르는 것도 `(파일, 줄)`이다.
