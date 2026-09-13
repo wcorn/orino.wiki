@@ -161,6 +161,7 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 > **신규 배포 대상도 유료 외부 API도 없다.** 공휴일(`HolidayQueryService`)·환율(`EcbRatesClient`, ECB 무료)은 이미 있는 것을 쓴다. 대신 **원장에 쓰는 스케줄러가 생긴다** — 중복 기록은 애플리케이션 락이 아니라 `UNIQUE(recurring_id, occurrence_date)`로 막는다([D-2](Ledger-Open-Items)).
 
 - [**확정 명세 v1·v1.5·v2**](Ledger-Spec) — **정본**(§ 번호 인용 유지)
+- [덧붙인 명세: 청약 · 대출 · 마이너스통장](Ledger-Spec-Savings-Loan) — 2026-09-13
 - [유스케이스](Ledger-Usecase)
 - [시스템 아키텍처](Ledger-Architecture)
 - [데이터 모델링](Ledger-Data-Model)

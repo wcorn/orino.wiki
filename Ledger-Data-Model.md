@@ -41,8 +41,9 @@ ledger_transaction 1 ──< ledger_transaction (refund_of / adjustment_of 자�
 | **v1** (7) | `ledger_settings` · `ledger_asset_group` · `ledger_asset` · `ledger_category` · `ledger_tag` · `ledger_transaction` · `ledger_transaction_tag` |
 | **v1.5** (9) | `ledger_statement` · `ledger_installment` · `ledger_installment_round` · `ledger_recurring` · `ledger_recurring_override` · `ledger_recurring_amount_history` · `ledger_budget` · `ledger_budget_category` · `ledger_transaction_template` |
 | **v2** (5) | `ledger_point` · `ledger_auto_rule` · `ledger_import_batch` · `ledger_import_preset` · `ledger_transaction_receipt` |
+| **청약·대출** (5) | `ledger_housing_subscription` · `ledger_loan` · `ledger_overdraft` · `ledger_rate_history` · `ledger_obligation_settlement` — §7 |
 
-총 **21개 테이블**. 링크 모듈(5개)과 규모가 다르다.
+총 **26개 테이블**(청약·대출 전 21개). 링크 모듈(5개)과 규모가 다르다.
 
 ## 2. 핵심 설계 결정 셋
 
@@ -123,7 +124,8 @@ WHERE member_id=:m AND status='CONFIRMED' AND deleted_at IS NULL;
 | member_id | BIGINT | NOT NULL | |
 | group_id | BIGINT | NULL | FK. NULL이면 「그 외」 |
 | name | VARCHAR(60) | NOT NULL | `급여통장` · `Deep Dream` |
-| type | VARCHAR(20) | NOT NULL | `CASH` · `CHECKING` · `SAVINGS` · `DEBIT_CARD` · `CREDIT_CARD` · `PREPAID` · `LOAN`(v2) |
+| type | VARCHAR(20) | NOT NULL | `CASH` · `CHECKING` · `SAVINGS` · `DEBIT_CARD` · `CREDIT_CARD` · `PREPAID` · `LOAN`(§7) |
+| savings_kind | VARCHAR(20) | NULL | `HOUSING_SUBSCRIPTION`(청약). **`SAVINGS`일 때만.** NULL = 일반 예·적금. 유형과 달리 **바꿀 수 있다**(§7) |
 | account_last4 | VARCHAR(4) | NULL | 표시용 뒷자리 |
 | display_order | INT | NOT NULL, DEFAULT 0 | |
 | hidden | BIT(1) | NOT NULL, DEFAULT 0 | 해지·닫음. **삭제하지 않는다**(과거 내역 보존) |
@@ -484,3 +486,122 @@ PUT을 끝냈지만 첨부 요청이 아직 안 온 창이 실재하고, 유예 
 - **v1 changeset에 신용카드 컬럼을 미리 넣지 않는다.** Hibernate `validate`가 통과하는 최소 집합만 각 단계에 넣는다
 - `ledger_transaction`의 `fx_currency`·`fx_amount`·`fx_rate`는 **`057`에 함께 넣는다**([D-9](Ledger-Open-Items) 결정). `trip_id`만 차기 changeset으로 미룬다 — 컬럼만 서 있고 값이 없는 상태를 만들지 않는다
 - FK는 걸되 `ON DELETE`를 쓰지 않는다 — 원장은 지우지 않고 상쇄하기 때문에 캐스케이드가 발동할 일이 없어야 한다
+- 청약·대출(§7)은 **`068-add-ledger-subscription-loan.yaml`** 하나다(현행 최신 `067-add-place-admin-area.yaml`). `ledger_asset.savings_kind` 컬럼 + 5개 테이블
+
+## 7. 테이블 (청약 · 대출 · 마이너스통장)
+
+> [덧붙인 명세](Ledger-Spec-Savings-Loan). 유형별 속성을 `ledger_asset` 컬럼으로 늘리지 않고 **1:1 표로 가른다** → [D-20](Ledger-Open-Items)
+
+### 7.1 ledger_housing_subscription — 청약 기준값 (`LDG-007`)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| asset_id | BIGINT | **PK**, FK | `type='SAVINGS'` · `savings_kind='HOUSING_SUBSCRIPTION'`인 자산 |
+| baseline_count | INT | NULL | 청약홈 **인정 회차** |
+| baseline_amount | BIGINT | NULL | 청약홈 **인정 금액** |
+| baseline_through_month | CHAR(7) | NULL | 기준값이 **몇 월분까지인지** (`2026-08`). 이 다음 달부터 원장에서 센다 |
+| baseline_updated_at | DATETIME(6) | NULL | |
+| created_at / updated_at | DATETIME(6) | NOT NULL | |
+
+- 세 기준값은 **셋 다 있거나 셋 다 없다.** 없으면 추정을 그리지 않는다([명세 §3.4](Ledger-Spec-Savings-Loan))
+- **기준일이 아니라 기준 월이다.** 「9/13 조회」로 받으면 9월 약정일(예: 25일)이 지났는지 알 수 없어 그 달을 두 번 세거나 빠뜨린다 — 청약홈이 보여주는 「몇 월분까지 인정」을 그대로 받는다
+- 인정 회차·금액은 **저장하지 않는다.** 조회 시 기준값 + 원장으로 계산한다([D-8](Ledger-Open-Items)과 같은 원칙)
+
+```
+월 상한(m) = m ≤ '2024-10' ? 100,000 : 250,000
+이후 달들  = baseline_through_month < m ≤ 이번 달
+입금(m)    = Σ amount FROM ledger_transaction
+             WHERE type='TRANSFER' AND counter_asset_id=:청약 AND status='CONFIRMED'
+               AND deleted_at IS NULL AND occurred_on의 월 = m
+인정 회차  = baseline_count  + |{ m : 입금(m) > 0 }|
+인정 금액  = baseline_amount + Σ min(입금(m), 월 상한(m))
+```
+
+### 7.2 ledger_loan — 대출 (`LDG-008`)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| asset_id | BIGINT | **PK**, FK | `type='LOAN'` |
+| repayment_method | VARCHAR(30) | NOT NULL | `EQUAL_PAYMENT`(원리금균등) · `EQUAL_PRINCIPAL`(원금균등) · `BULLET`(만기일시) |
+| payment_asset_id | BIGINT | NOT NULL | 출금 계좌. **잔액을 갖는 자산만**(`holdsBalance`) |
+| payment_day | TINYINT | NOT NULL | 1~28, 99=말일 |
+| business_day_policy | VARCHAR(20) | NOT NULL, DEFAULT `AS_IS` | `AS_IS` · `PREV` · `NEXT` |
+| started_on | DATE | NOT NULL | 대출 실행일 |
+| maturity_date | DATE | NOT NULL | 만기일 |
+| original_principal | BIGINT | NULL | 약정 원금 — **표시용**. 계산은 읽지 않는다 |
+| baseline_principal | BIGINT | NOT NULL, DEFAULT 0 | 기준 원금. 새로 받는 대출은 0 |
+| baseline_as_of | DATE | NOT NULL | 기준일. **이 날까지의 상환·실행은 기준 원금에 들어 있다** |
+| created_at / updated_at | DATETIME(6) | NOT NULL | |
+
+잔여 원금 — 조회 시 계산([명세 §4.2](Ledger-Spec-Savings-Loan)):
+
+```sql
+SELECT :baseline_principal
+     + COALESCE(SUM(CASE WHEN asset_id=:loan         THEN amount END),0)  -- 실행
+     - COALESCE(SUM(CASE WHEN counter_asset_id=:loan THEN amount END),0)  -- 상환·중도상환
+FROM ledger_transaction
+WHERE type='TRANSFER' AND status='CONFIRMED' AND deleted_at IS NULL
+  AND occurred_on > :baseline_as_of
+  AND (asset_id=:loan OR counter_asset_id=:loan);
+```
+
+**불변 조건 (애플리케이션에서 강제)**
+1. `asset_id` 또는 `counter_asset_id`가 `LOAN`인 거래는 **`type='TRANSFER'`만** 허용한다(`LDG-ERR-039`)
+2. 상환 이자 지출은 `asset_id = 출금 계좌`다. **대출 자산에 붙지 않는다** — 잔여 원금을 움직이지 않기 때문이다. 대출과의 연결은 §7.5가 갖는다
+3. `LedgerBalances`는 `LOAN`을 잔액에도 미결제 사용액에도 넣지 않고 **세 번째 묶음(잔여 원금)**으로 모아 부채에 더한다
+
+### 7.3 ledger_overdraft — 마이너스통장 한도 (`LDG-00A`)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| asset_id | BIGINT | **PK**, FK | `type='CHECKING'`만 |
+| limit_amount | BIGINT | NOT NULL | 한도(양수) |
+| interest_day | TINYINT | NOT NULL | 이자일. 1~28, 99=말일 |
+| business_day_policy | VARCHAR(20) | NOT NULL, DEFAULT `AS_IS` | |
+| created_at / updated_at | DATETIME(6) | NOT NULL | |
+
+- **행이 있으면 마이너스통장이다.** 유형은 여전히 `CHECKING`이라 기존 잔액 계산이 그대로 돈다. 한도를 떼면(행 삭제) 일반 입출금으로 돌아간다
+- 순자산에서 `balance < 0`인 이 자산은 총자산 0 · 부채 `−balance`로 잡는다([명세 §5.2](Ledger-Spec-Savings-Loan))
+
+### 7.4 ledger_rate_history — 금리 이력 (대출 · 마이너스통장 공용)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | BIGINT | PK, AI | |
+| asset_id | BIGINT | NOT NULL | `ledger_loan` 또는 `ledger_overdraft`의 자산 |
+| effective_from | DATE | NOT NULL | 적용 시작일 |
+| annual_rate | DECIMAL(6,3) | NOT NULL | 연 %, 예: `4.250` |
+| created_at | DATETIME(6) | NOT NULL | |
+
+`uk_ledger_rate (asset_id, effective_from)` UNIQUE
+
+- 회차 날짜 `d`의 금리 = `effective_from ≤ d`인 행 중 가장 늦은 것. **대출·한도를 만들 때 첫 행이 반드시 함께 생긴다**
+- **금리는 `DECIMAL`이다.** 금액이 아니므로 §0의 `BIGINT` 규칙 대상이 아니고, 이자 금액만 원 단위로 반올림해 `BIGINT`가 된다
+
+### 7.5 ledger_obligation_settlement — 상환·이자 처리 기록
+
+대출 상환과 마통 이자는 **파생 예정**이다([§2.2](#22-예정은-손댄-것만-저장한다)). 사람이 처리한 회차만 한 행이 생긴다 — 정기 항목 override와 같은 「손댄 것만」 구조.
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|---|---|---|---|
+| id | BIGINT | PK, AI | |
+| member_id | BIGINT | NOT NULL | |
+| asset_id | BIGINT | NOT NULL | 대출 또는 마이너스통장 |
+| kind | VARCHAR(20) | NOT NULL | `LOAN_PAYMENT` · `OVERDRAFT_INTEREST` |
+| due_date | DATE | NOT NULL | **규칙이 계산한 약정일 — 영업일 보정 전.** 공휴일 데이터가 바뀌어도 키가 흔들리지 않는다(override `occurrence_date`와 같은 이유) |
+| principal_amount | BIGINT | NOT NULL, DEFAULT 0 | 실제 원금(마통 이자는 0) |
+| interest_amount | BIGINT | NOT NULL, DEFAULT 0 | 실제 이자 |
+| estimated_principal / estimated_interest | BIGINT | NOT NULL | **처리 시점의 추정값.** 완료 판정 3(오차 3%)이 이것을 읽는다 |
+| paid_on | DATE | NOT NULL | 실제 출금일 |
+| principal_transaction_id | BIGINT | NULL | 이체 거래. 원금 0이면 NULL |
+| interest_transaction_id | BIGINT | NULL | 지출 거래. 이자 0이면 NULL |
+| created_at | DATETIME(6) | NOT NULL | |
+
+**`uk_ledger_settlement (asset_id, kind, due_date)` UNIQUE** — 같은 회차를 두 번 처리하면 DB가 거부한다([§2.3](#23-자동-기록-중복은-unique로-막는다)과 같은 집행 방식). 사람이 두 번 누르는 것도, 두 탭에서 동시에 누르는 것도 여기서 끝난다.
+
+- 처리를 **되돌리면** 두 거래를 소프트 삭제하고 이 행을 **지운다** — 회차가 다시 미처리(미납)로 돌아와야 하기 때문이다
+- 추정값을 함께 남기는 이유: 실제 금액만 남기면 「추정이 얼마나 맞았나」를 나중에 알 길이 없다
+
+### 7.6 ledger_transaction.source 추가
+
+`LOAN_PAYMENT`(상환 원금 이체 · 상환 이자 지출) · `OVERDRAFT_INTEREST`(마통 이자 지출). 불변 조건 5와 같은 자리에서 **`LOAN_PAYMENT` 이체가 지출로 새지 않게** 막는다.

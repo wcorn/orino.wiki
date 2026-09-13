@@ -34,6 +34,15 @@
 | `LDG-ERR-034` | 이미 쓰인 자산을 삭제하려 했다 (해지로 안내) | 409 |
 | `LDG-ERR-035` | 암호가 걸린 파일인데 비밀번호가 없다 | 400 |
 | `LDG-ERR-036` | 파일 비밀번호가 틀렸다 | 400 |
+| `LDG-ERR-039` | 대출에 이체가 아닌 거래를 붙이려 했다 | 400 |
+| `LDG-ERR-040` | 청약 종류·기준값을 예·적금이 아닌 자산에 붙이려 했다 | 400 |
+| `LDG-ERR-041` | 대출 속성이 유효하지 않다 (만기 ≤ 실행일 · 출금 계좌가 잔액을 갖지 않음 · 금리 없음) | 400 |
+| `LDG-ERR-042` | 이미 처리한 상환·이자 회차 | 409 |
+| `LDG-ERR-043` | 한도를 입출금이 아닌 자산에 붙이려 했다 | 400 |
+| `LDG-ERR-044` | 그 날짜는 이 대출·통장의 회차가 아니다 | 400 |
+| `LDG-ERR-045` | 기준값이 유효하지 않다 (셋 중 일부만 · 음수 · 미래 월/일) | 400 |
+
+> `037`·`038`은 가져오기(§8)가 쓴다. `039`~`045`는 청약·대출(§10).
 
 > `022`는 구현(#1259)에서 드러난 빈자리다. 자산에는 「존재하지 않는다」(`001`)가 있는데 카테고리에는 없어서, 없는 카테고리를 붙이면 흐름 불일치(`005`)로 둘러대야 했다 — **원인을 감추는 코드**다.
 
@@ -660,3 +669,124 @@ multipart/form-data
 | `/ledger/import` | `POST /import/*` |
 | `/ledger/settings` | `GET /settings` · `GET /categories` · `GET /auto-rules` |
 | 입력 모달 | `POST /transactions` · `GET /transactions/suggest` |
+| `/ledger/assets/:id` (청약) | `GET /assets/{id}/subscription` · `PUT /assets/{id}/subscription/baseline` |
+| `/ledger/assets/:id` (대출) | `GET /loans/{id}` · `POST /loans/{id}/settlements` · `PUT /loans/{id}/baseline` · `POST /rates` |
+| `/ledger/assets/:id` (마통) | `GET /overdrafts/{id}` · `POST /overdrafts/{id}/settlements` |
+
+## 10. 청약 · 대출 · 마이너스통장
+
+> [덧붙인 명세](Ledger-Spec-Savings-Loan) · [데이터 모델 §7](Ledger-Data-Model)
+
+### 10.1 자산 생성·수정에 붙는 것
+
+`POST /assets` · `PATCH /assets/{id}`에 유형별 블록이 붙는다. **블록은 유형과 맞아야 한다**(`040`·`041`·`043`).
+
+```json
+// 청약 — 예·적금 + 종류. PATCH로 기존 예·적금에 붙일 수 있다
+{ "type": "SAVINGS", "name": "주택청약", "savingsKind": "HOUSING_SUBSCRIPTION" }
+
+// 대출 — 생성 시 금리 첫 행과 기준값이 함께 생긴다
+{ "type": "LOAN", "name": "전세자금대출",
+  "loan": { "repaymentMethod": "EQUAL_PAYMENT", "paymentAssetId": 1, "paymentDay": 25,
+            "businessDayPolicy": "NEXT", "startedOn": "2025-03-25", "maturityDate": "2027-03-25",
+            "originalPrincipal": 150000000, "annualRate": 3.850,
+            "baselinePrincipal": 98200000, "baselineAsOf": "2026-09-13" } }
+
+// 마이너스통장 — 입출금 + 한도. PATCH로 기존 입출금에 붙이고 떼는 것(null)이 된다
+{ "type": "CHECKING", "name": "마이너스통장",
+  "overdraft": { "limitAmount": 10000000, "interestDay": 99, "annualRate": 6.200 } }
+```
+
+- `GET /assets`의 요약에 부채 브레이크다운이 붙는다: `liabilities: { card: …, installment: …, loan: …, overdraft: … }`. **음수 마통은 `totalAssets`에 0으로 들어간다**
+- `deleteBlockers`에 `"SETTLEMENT"`가 추가된다 — 처리 기록이 있는 대출·마통은 해지만 열린다
+- `LOAN` 자산의 `balance`는 `null`, 대신 `principalRemaining`을 준다. **0과 「해당 없음」은 다르다**(`LedgerBalances` 규칙)
+
+### 10.2 청약
+
+`GET /assets/{id}/subscription`
+
+```json
+{
+  "assetId": 5,
+  "baseline": { "count": 38, "amount": 5300000, "throughMonth": "2026-06" },
+  "estimate": { "count": 40, "amount": 5800000, "isEstimate": true },
+  "months": [
+    { "month": "2026-07", "deposited": 250000, "recognized": 250000, "flag": null },
+    { "month": "2026-08", "deposited": 500000, "recognized": 250000, "flag": "OVER_CAP" },
+    { "month": "2026-09", "deposited": 0,      "recognized": 0,      "flag": "NO_DEPOSIT" }
+  ],
+  "monthlyCap": 250000
+}
+```
+
+- 기준값이 없으면 `baseline: null` · `estimate: null` · `months: []`. **가입일부터 세서 채우지 않는다**
+- `NO_DEPOSIT`은 **이번 달이 끝나기 전에는 붙이지 않는다** — 약정일이 아직 안 왔을 수 있다
+
+`PUT /assets/{id}/subscription/baseline`
+
+```json
+{ "count": 41, "amount": 6050000, "throughMonth": "2026-09" }
+→ 200 { "before": { "count": 40, "amount": 5800000 }, "after": { "count": 41, "amount": 6050000 } }
+```
+
+> `before`는 **바꾸기 직전의 추정값**이다. 화면은 이 차이를 한 번 보여준다 — 기준값을 조용히 덮으면 추정이 틀렸다는 사실도 함께 사라진다.
+
+### 10.3 대출
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/loans/{assetId}` | 잔여 원금 · 다음 상환 · **앞으로 12회 추정 상환표** · 금리 이력 · 올해 낸 이자 |
+| POST | `/api/ledger/loans/{assetId}/settlements` | **상환 처리** |
+| DELETE | `/api/ledger/loans/{assetId}/settlements/{dueDate}` | 처리 되돌리기 (두 거래 소프트 삭제 + 기록 삭제) |
+| PUT | `/api/ledger/loans/{assetId}/baseline` | 기준 원금 다시 맞추기 |
+| POST | `/api/ledger/rates` | 금리 변경 `{ assetId, effectiveFrom, annualRate }` — 대출·마통 공용 |
+
+`GET /loans/{assetId}` 발췌
+
+```json
+{
+  "principalRemaining": 96870400,
+  "nextPayment": { "dueDate": "2026-09-25", "date": "2026-09-25", "principal": 4205100, "interest": 310800,
+                   "rate": 3.850, "isEstimate": true, "overdue": false },
+  "schedule": [ { "dueDate": "2026-10-25", "date": "2026-10-26", "principal": 4218600, "interest": 297300, "remainingAfter": 88446700 } ],
+  "interestPaidThisYear": 2511200
+}
+```
+
+> **`dueDate`는 영업일 보정 전 약정일(처리 기록의 키), `date`는 보정 후 실제 예정일(화면에 그리는 날짜)이다.** 10/25가 일요일이라 26일로 밀렸다. 처리·되돌리기 API는 `dueDate`를 받는다.
+
+`POST /loans/{assetId}/settlements`
+
+```json
+{ "dueDate": "2026-09-25", "principal": 4205100, "interest": 311240,
+  "paymentAssetId": 1, "paidOn": "2026-09-25" }
+→ 201 { "principalTransactionId": 9120, "interestTransactionId": 9121 }
+```
+
+- 이체(`source='LOAN_PAYMENT'`) + 지출(「이자/수수료」, `source='LOAN_PAYMENT'`) + 처리 기록을 **한 트랜잭션**으로 쓴다([아키텍처 §6](Ledger-Architecture))
+- `dueDate`가 이 대출의 회차가 아니면 `400 LDG-ERR-044`, 이미 처리했으면 `409 LDG-ERR-042`
+- **중도상환은 이 API가 아니다.** 일반 이체(`POST /transactions`, 출금 계좌 → 대출)로 적는다 — 회차가 없는 돈이다
+
+### 10.4 마이너스통장
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/ledger/overdrafts/{assetId}` | 잔액 · 한도 여유 · 다음 이자일 · **예상 이자와 그 근거(음수였던 날 수·평균 음수 잔액)** |
+| POST | `/api/ledger/overdrafts/{assetId}/settlements` | 이자 확정 `{ dueDate, interest, paidOn }` → 그 통장의 지출 1건 |
+| DELETE | `/api/ledger/overdrafts/{assetId}/settlements/{dueDate}` | 확정 되돌리기 |
+
+### 10.5 예정·요약에 들어가는 것
+
+`GET /upcoming`의 `items[].kind`에 `LOAN_PAYMENT` · `OVERDRAFT_INTEREST`가 추가된다(`byKind`도).
+
+```json
+{ "kind": "LOAN_PAYMENT", "assetId": 9, "date": "2026-09-25", "dday": 12,
+  "title": "대출 상환 · 전세자금대출", "amount": 4515900,
+  "breakdown": { "principal": 4205100, "interest": 310800 },
+  "flow": "MIXED", "isTransfer": false, "estimated": true, "overdue": false,
+  "paymentAssetId": 1, "assetName": "국민은행 급여통장" }
+```
+
+- **`flow: "MIXED"`** — 원금은 이체, 이자는 지출이다. 한 줄로 그리되 2축에는 나눠 넣는다([명세 §6](Ledger-Spec-Savings-Loan)): `spending.scheduled`에는 `interest`만, `cashflow.remainingOutflow`에는 `amount` 전액
+- `minBalance`는 한도 있는 통장에서 **`−limitAmount` 아래로 내려갈 때만** 경고한다
+- 미처리 회차는 `overdue: true` · `todo.overdue`에 합산된다. **「무시」 action은 없다**
