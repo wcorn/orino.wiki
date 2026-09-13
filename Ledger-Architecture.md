@@ -187,7 +187,7 @@ TanStack Query + `features/ledger/queryKeys.ts` (`features/travel/queryKeys.ts`�
 
 | | 늘어나는 것 |
 |---|---|
-| BE | 패키지 1 (`planner/ledger/liability/` — 대출·마통·금리·처리 기록, 청약은 `asset/subscription/`) · 테이블 **5** · 컬럼 1 · **스케줄러 0** |
+| BE | 패키지 1 (`planner/ledger/liability/` — 대출·마통·금리·처리 기록, 청약은 `subscription/`(#1389 — `card/`·`recurring/`처럼 기능별 형제 패키지)) · 테이블 **5** · 컬럼 1 · **스케줄러 0** |
 | FE | 화면 0 · 라우트 0 — 자산 상세가 유형·종류로 본문을 바꾼다. `lib/amortization.ts` · `lib/subscription.ts` |
 | Infra | **없음** |
 
