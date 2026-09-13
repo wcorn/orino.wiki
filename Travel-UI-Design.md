@@ -276,6 +276,11 @@
   - `text-xs muted`: `{카테고리} · ★ {평점}` / 주소 `truncate`
   - 우측 `Button variant=outline size=sm` "담기" → **날짜 선택 시트**
 - 결과 없음: `EmptyState` "검색 결과가 없어요." + `Button variant=outline`(Pencil) "직접 입력"
+- **교체 모드** `?replace={일정id}` — S-07 "장소 변경/장소 추가"가 데려온다. ✅ 구현 완료(#1396)
+  - 헤더 아래 `text-[13px] muted` "“{제목}” 일정의 장소를 바꿔요", 결과 카드 버튼이 "담기" 대신 **"선택"**
+  - 고르면 **날짜 시트 없이** `PUT /travel/activities/{id}`로 그 일정의 장소만 바꾸고 S-07로 돌아간다(`googlePlaceId` + 기준 도시 `cityPlaceId`, 직접 입력이면 `placeId`)
+  - 나머지 필드(제목·날짜·시각·메모·알림)는 서버가 준 값 그대로 되돌려 보낸다 — 수정은 전체 교체다(#1197). **제목은 바꾸지 않는다**(장소명과 다른 제목이 흔하다)
+  - S-07이 보던 날짜를 `?date=`로 들고 와 기준 도시가 그 날짜 도시로 잡힌다. 뒤로가기는 보드가 아니라 S-07로 간다
 
 ### 2.8 S-07 일정 상세·편집 (`/travel/activities/:id`)
 
@@ -286,8 +291,10 @@
 - 날짜 `Select`(1일차~N일차 + `보관함 (미배정)`) / 시작 시각 `Input type="time"` — `flex gap-3`, 각 `flex-1`
 - 장소 블록(장소 있을 때): `rounded-xl border bg-card p-3 flex flex-col gap-2.5`
   - `MapPin` 15 `text-primary` + 이름 `text-[15px] font-medium` / 주소 `text-xs muted` / `Clock` 11 + 영업시간 / `Phone` 11 + 전화번호
+  - 이름 행 우측 `Button variant=ghost size=sm` **"장소 변경"** → S-06 교체 모드(`?replace=`). 고르는 즉시 저장된다 — 폼의 저장 버튼과 별개다(#1396)
   - 지도 미리보기 `h-[120px] rounded-lg` + 중앙 핀 + attribution
   - `Button variant=outline size=sm w-full` + `Navigation` 14 "구글 지도에서 길찾기 (대중교통)"
+- 장소 없을 때: `Button variant=outline size=sm self-start` + `MapPin` 14 **"장소 추가"** → S-06 교체 모드. 오프라인이면 두 버튼 모두 disabled(#1396)
 - 메모 `Textarea rows=3` (최대 1000자) / URL `Input`
 
 **알림** — 시각이 없으면 섹션 전체 `opacity-55` + 컨트롤 disabled + `text-[13px] muted` "시각을 입력하면 알림을 설정할 수 있어요."
@@ -514,6 +521,7 @@
 | 선택 날짜 | `?day=0..N` 또는 `archive` |
 | 지도 모드 | `?mode=day\|all` |
 | **검색 기준 도시 (v2.1)** | `?city=` |
+| 장소 검색 교체 대상 일정 (#1396) | `?replace={일정id}` |
 | 도구 탭 | `?tab=fx\|weather` |
 
 ---
