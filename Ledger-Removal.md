@@ -99,9 +99,19 @@ API·스케줄러·에러 코드를 지운다. **테이블은 남아 있다.**
 
 **여기서부터 되돌릴 수 없다.**
 
-- Liquibase drop 체인지셋 — FK 먼저, 테이블 24개
+- Liquibase drop 체인지셋(`071`) — FK 먼저, 테이블 24개
 - MinIO `ledger/receipts/**` 삭제
 - [Periodic-Loops](Periodic-Loops) 배치 표에서 4줄 제거
+
+**해 보고 알게 된 것 둘.**
+
+- **MinIO에는 지울 것이 없었다.** `orino/ledger/` prefix가 **0 objects**였고
+  `ledger_transaction_receipt`도 0행이었다 — 영수증을 한 장도 안 붙였다.
+- **changelog를 그 앞으로 되감는 길이 막힌다.** 057~069의 롤백문이 지우려는 테이블을
+  071이 이미 떨어뜨렸기 때문이다. MySQL에는 `ALTER TABLE IF EXISTS`가 없어 그 롤백문들을
+  멱등하게 고치려면 9개 파일에 절차적 SQL을 넣어야 한다 — **되돌릴 수 없게 설계한 단계이므로
+  우회하지 않는다.** 대신 태그 지점까지 되감아 쓰던 `TravelMultiCityMigrationTest`를
+  **앞에서부터 태그까지만 적용**하는 방식으로 바꿨다(같은 상태를 만드는 다른 길이다).
 
 ## 6. 영향받는 다른 모듈
 
@@ -119,10 +129,13 @@ API·스케줄러·에러 코드를 지운다. **테이블은 남아 있다.**
 
 1. 여행 경비 화면이 **가계부 코드를 한 줄도 import 하지 않는다**
 2. 이관 전후로 **각 여행의 총액이 같다**
-3. `grep -ri ledger be/src fe/src infra`의 결과가 **0건**이다 (`DatasetSheetReader` 주석 포함)
+3. `grep -ri ledger`가 **0건**이다 — 단 **Liquibase 체인지셋은 뺀다**.
+   `057`~`069`가 `ledger_*`를 만들고 `071`이 지우는데, 빈 DB는 여전히 그 순서를 재생해야
+   한다. 앞의 것을 지우면 이관 체인지셋(`070`)이 없는 테이블을 읽는다. **여기서 0건은
+   Java·TS·infra 기준**이고, 그건 달성했다
 4. `./gradlew check` · FE 게이트 전부 통과, E2E 전체 통과
 5. 운영 DB에 `ledger_`로 시작하는 테이블이 없다
-6. MinIO에 `ledger/` prefix가 없다
+6. MinIO에 `ledger/` prefix가 없다 (애초에 0 objects였다)
 7. `/select`가 3카드이고 사이드바 스위처가 세그먼트로 돌아왔다
 
 ## 8. 닫는 이슈

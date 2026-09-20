@@ -66,12 +66,10 @@ kubectl get sts -n monitoring thanos-compactor -o jsonpath='{.spec.template.spec
 | 배치 | cron (KST) | 무엇을 하나 | 저장소 |
 |---|---|---|:--:|
 | `VisitRetentionScheduler` | `0 30 3 * * *` | 원시 방문 90일 정리 | ❌ 로컬 MySQL |
-| ~~`LedgerReceiptRetentionScheduler`~~ | ~~`0 50 3 * * *`~~ | **제거 예정** — [가계부 제거](Ledger-Removal) 2단계 | ⚠️ MinIO |
-| ~~`StatementCycleScheduler`~~ | ~~`0 10 4 * * *`~~ | **제거 예정** | ❌ |
-| ~~`RecurringPostingScheduler`~~ | ~~`0 0 * * * *`~~ | **제거 예정** | ❌ |
-| ~~`ScheduledPromotionScheduler`~~ | ~~`0 0 * * * *`~~ | **제거 예정** | ❌ |
 
-> **가계부 제거로 이 표의 배치 4개가 사라진다**([Ledger-Removal](Ledger-Removal)). 앱의 주기 작업이 **7개 → 3개**가 되고, **MinIO를 훑는 유일한 애플리케이션 루프**(`ledger/receipts/` prefix 전수 LIST)가 없어진다. 3단계가 끝나면 이 네 줄을 표에서 지운다.
+> **가계부 제거로 이 표의 배치 4개가 사라졌다**([Ledger-Removal](Ledger-Removal) · #1409). 앱의 주기 작업이 **7개 → 3개**가 됐고(휴일·방문 보존·여행 알림), **MinIO를 훑는 애플리케이션 루프가 하나도 남지 않았다** — `LedgerReceiptRetentionScheduler`가 `ledger/receipts/` prefix를 전수 LIST하던 유일한 자리였다.
+>
+> 지워진 넷: `LedgerReceiptRetentionScheduler`(`0 50 3 * * *`) · `StatementCycleScheduler`(`0 10 4 * * *`) · `RecurringPostingScheduler`(`0 0 * * * *`) · `ScheduledPromotionScheduler`(`0 0 * * * *`).
 
 ### 도는데 S3는 안 두드리는 것 (오해 방지)
 
