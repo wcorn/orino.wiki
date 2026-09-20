@@ -26,13 +26,14 @@
 > |---|---|
 > | 신규 | 준비 `/trips/{id}/prep` · `/prep/items/{itemId}` · 순서 `PUT /trips/{id}/prep/order` |
 > | 신규 | 경비 `GET /trips/{id}/expenses` · 예산 `PUT /trips/{id}/budget` |
-> | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=`·`?excludeTrip=` → [가계부 API](Ledger-Archive) |
-> | 신규(여행) | **`POST /trips/{tripId}/expenses/attach`·`/detach`** — 붙이는 것은 여행의 일이다(#1327) |
+> | **(v2.3)** 신규 | **`POST`·`PATCH`·`DELETE /trips/{id}/expenses{/id}`** — 경비가 여행 소유가 되면서 쓰기가 여행으로 온다([§11](#11-경비-v22--v23-독립)) |
+> | ~~신규(가계부)~~ | ~~`POST /api/ledger/transactions`에 `tripId`~~ — **(v2.3) 폐기.** 가계부가 없어진다 |
+> | ~~신규(여행)~~ | ~~`POST /trips/{tripId}/expenses/attach`·`/detach`~~(#1327) — **(v2.3) 폐기.** 붙일 원장이 없다 |
 > | 요약·보드 | `summary.ongoing`에 `prep`(진행률·기한 지남) · `expense`(예산·쓴 돈) 추가. **예산 미설정이면 `budget: null`** — 0을 내리지 않는다 |
 > | 요약 | **`trips[]`(진행 중·예정) + `completedCount`** — 사이드바 여행 트리와 폴백 화면이 함께 읽는다([§2.1](#21-trips--사이드바-여행-트리-v22)) |
 > | 알림 | `push_notification.type`에 `PREP_REMINDER` |
 >
-> **경비는 쓰기 엔드포인트를 갖지 않는다.** 지출 입력·수정·삭제는 전부 가계부 API로 나간다(v2.2 §3). 여행이 가진 쓰기는 **예산 하나**뿐이다.
+> ~~**경비는 쓰기 엔드포인트를 갖지 않는다.**~~ — **(v2.3) 뒤집혔다.** v2.2는 지출 입력·수정·삭제를 전부 가계부 API로 보냈고 여행이 가진 쓰기는 예산 하나뿐이었다. [가계부 제거](Ledger-Removal)로 **경비 쓰기가 전부 여행으로 온다**([D-43](Travel-Open-Items)).
 
 ## 1. 엔드포인트 요약
 
@@ -860,27 +861,15 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 
 ---
 
-## 11. 경비 **(v2.2)**
+## 11. 경비 **(v2.2 → v2.3 독립)**
 
-> ⚠️ **이 절은 대체됐다 (2026-09-20).** 가계부를 제거하므로([Ledger-Removal](Ledger-Removal)) 경비는 **여행 전용 장부**(`trip_expense`)로 독립한다. 아래 내용은 「원장은 가계부 하나뿐이다」를 전제로 쓰였고 그 전제가 사라졌다 — 새 정본은 [Travel-Expense-Standalone](Travel-Expense-Standalone), 결정은 [D-43](Travel-Open-Items)이다. 본문은 0단계 구현과 함께 갱신한다.
-
-### POST `/api/travel/trips/{tripId}/expenses/attach` · `/detach` **(#1327)**
-
-```json
-{ "transactionIds": [4102, 4211, …] }   → 200 { "affected": 13 }
-```
-
-기간으로 걸러 여러 건을 한 번에 붙인다([명세 §18](Travel-Spec-v2-2)의 최소 경로). 경비 화면이 다 밀려도 이 통로 하나면 「다녀와서 얼마 들었나」는 답이 나온다.
-
-- **가계부의 일괄 편집이 아니라 여기 있다.** 「어느 여행의 지출인가」를 정하는 것은 여행이 아는 일이고, 가계부에 두면 가계부가 여행의 존재와 소유권을 알아야 한다 — 의존이 양방향이 되는 자리다(D-27). 지출을 **만드는** 곳은 여전히 `POST /api/ledger/transactions`다
-- 남의 거래·이미 지운 거래는 **조용히 빠진다.** 그래서 `affected`가 보낸 개수와 다를 수 있다 — 수십 건을 한 번에 보내는 동작이라 한 건이 어긋났다고 전부 거절하면 무엇이 문제인지 알 수 없다
-- `attach`는 **다른 여행에 붙어 있던 것도 이 여행으로 옮겨 온다.** 「고쳐 붙이기」를 따로 두지 않는다
-- `detach`는 **그 여행에 붙어 있던 것만** 뗀다. 「일본 가을에서 빼기」가 오사카 봄 여행의 연결까지 끊으면 화면이 말한 것과 일어난 일이 다르다
-- **`type='TRANSFER'`를 거절하지 않는다.** 카드 대금 납부가 여행 경비로 새는 것은 합계 규칙이 막고 있고(이체는 지출에 잡히지 않는다), 화면이 기본 미선택으로 두고 「— 여행 경비가 아니에요」를 덧붙인다(R-15)
+> **2026-09-20에 바뀌었다.** v2.2의 경비는 가계부 원장 위의 **읽기 뷰**였고, 지출 쓰기는 FE가 `POST /api/ledger/transactions`로 직접 보냈다. [가계부를 제거하므로](Ledger-Removal) 경비는 **여행이 소유하는 장부**(`trip_expense`)가 된다 — [D-43](Travel-Open-Items) · [Travel-Expense-Standalone](Travel-Expense-Standalone).
+>
+> **읽기 응답의 모양은 거의 그대로다.** 그룹 규칙·게이지 2층·`budget`이 없으면 `null`·`dailyAllowance` 하한 0 — 전부 유지한다. 바뀐 것은 **출처와 쓰기 경로**다.
 
 ### GET `/api/travel/trips/{tripId}/expenses`
 
-여행 화면이 읽는 **읽기 뷰**다. 데이터의 출처는 가계부 원장이고, 여행은 그것을 여행의 문법(출발 전 · N일차 · 도시)으로 다시 묶어 내린다.
+여행 화면이 읽는다. 출처는 `trip_expense`이고, 여행은 그것을 여행의 문법(출발 전 · N일차 · 도시)으로 묶어 내린다.
 
 ```json
 {
@@ -891,25 +880,36 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
   "unsortedCount": 3,
   "groups": [
     { "key": "BEFORE", "label": "출발 전", "sum": 820000, "rows": [
-      { "transactionId": 4102, "title": "항공권", "amount": 640000,
-        "fx": null, "status": "CONFIRMED", "uncategorized": false,
-        "occurredOn": "2026-08-30" },
-      { "transactionId": 4211, "title": "숙소 잔금", "amount": 80000,
-        "fx": null, "status": "SCHEDULED", "uncategorized": false,
-        "occurredOn": "2026-10-20" }
+      { "expenseId": 4102, "title": "항공권", "amount": 640000,
+        "fx": null, "status": "CONFIRMED", "category": "TRANSPORT",
+        "paymentMethod": "국민 체크", "uncategorized": false,
+        "overdue": false, "occurredOn": "2026-08-30" },
+      { "expenseId": 4211, "title": "숙소 잔금", "amount": 80000,
+        "fx": null, "status": "SCHEDULED", "category": "STAY",
+        "paymentMethod": null, "uncategorized": false,
+        "overdue": false, "occurredOn": "2026-10-20" }
     ] },
     { "key": "DAY-1", "label": "1일차 · 오사카", "dayNumber": 1,
       "date": "2026-10-24", "cityName": "오사카", "sum": 32000, "rows": [
-      { "transactionId": 4301, "title": "점심 라멘", "amount": 11300,
+      { "expenseId": 4301, "title": "점심 라멘", "amount": 11300,
         "fx": { "currency": "JPY", "amount": 1200.00, "rate": 9.4166 },
-        "status": "CONFIRMED", "uncategorized": false, "occurredOn": "2026-10-24" }
+        "status": "CONFIRMED", "category": "FOOD", "paymentMethod": "현금",
+        "uncategorized": false, "overdue": false, "occurredOn": "2026-10-24" }
     ] },
     { "key": "AFTER", "label": "다녀온 뒤", "sum": 0, "rows": [] }
   ]
 }
 ```
 
-**그룹 규칙**
+**v2.2에서 바뀐 필드 셋**
+
+| 바뀜 | 내용 |
+|---|---|
+| `transactionId` → **`expenseId`** | 가리키는 것이 `ledger_transaction`에서 `trip_expense`로 바뀌었다 |
+| **`category` · `paymentMethod` 추가** | 편집 시트를 여행 안에서 열므로 편집용 값이 필요하다. v2.2가 「편집용 필드를 싣지 않는다」고 한 이유(편집 화면이 가계부에 있었다)가 사라졌다 |
+| **`overdue` 추가** | `status='SCHEDULED'`인데 `occurredOn`이 지났다. 화면이 「확정」 버튼을 건다. **자동 승격 스케줄러를 만들지 않는다** |
+
+**그룹 규칙 (v2.2 그대로)**
 
 | 조건 | 그룹 |
 |---|---|
@@ -917,45 +917,60 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 | `start_date <= occurred_on <= end_date` | `DAY-N` — 「N일차 · 그 날짜의 기준 도시」 |
 | `occurred_on > end_date` | `AFTER` — 「다녀온 뒤」 |
 
-- **날짜 그룹은 지출이 없어도 내려간다**(빈 날짜는 `sum: 0`). 「아직 적은 게 없어요」를 화면이 그려야 한다. `BEFORE`·`AFTER`는 **비어 있으면 내리지 않는다** — 늘 보이면 여행 중 화면 위아래가 빈 카드로 찬다
-- **도시가 바뀌는 날은 도착 도시 하나로 센다**(§4.4). `arrivingFrom`을 쓰지 않는다 — 하루를 둘로 쪼개면 어느 쪽 합계도 맞지 않는다
-- `TRANSFER`(카드 대금 납부 포함)는 **애초에 조회에서 빠진다**(§4.2). 합계에서만 빼면 목록에는 보이고 합계에는 없는 줄이 생겨 더 헷갈린다
-- **`INCOME`도 빠진다**(#1328에서 정함). 「여행에 얼마 썼나」에 답하는 목록이라 들어온 돈이 섞이면 합계가 무슨 값인지 알 수 없다 — 조회는 `type='EXPENSE'`만 읽는다. 그 대가로 **환불은 이 화면에 보이지 않는다**(원장에서 반대 방향 `INCOME`으로 적히므로). 가계부의 환불 상쇄 규칙을 여행 합계로 옮겨 오는 것은 아직 정하지 않았다
-- `sum`은 **그 묶음에 보이는 줄의 합**이라 확정과 예정을 함께 센다. 반면 `totals.spent`는 확정만이다 — 게이지가 두 겹인 이유가 그것이고, 묶음 합계는 사용자가 눈으로 더한 값과 같아야 한다
-- **`dailyAllowance`는 0 아래로 내려가지 않는다**(#1328에서 정함). `remaining`은 사실대로 음수를 내지만(초과했다는 것이 그 값의 내용이다) 「하루 −10만 쓸 수 있다」는 말이 되지 않는다
-- `scheduled` = `status='SCHEDULED'`인 여행 연결 지출. **게이지 2층**이 이 값이다
-- `budget`은 **예산이 없으면 통째로 `null`**이다. `amount: 0`을 내리지 않는다 — 화면이 「0원 중 41.2만」을 그리게 된다(§5.3)
+- **날짜 그룹은 지출이 없어도 내려간다**(빈 날짜는 `sum: 0`). `BEFORE`·`AFTER`는 **비어 있으면 내리지 않는다**
+- **도시가 바뀌는 날은 도착 도시 하나로 센다**([명세 §4.4](Travel-Spec-v2-2))
+- `sum`은 **그 묶음에 보이는 줄의 합**이라 확정과 예정을 함께 센다. `totals.spent`는 확정만이다 — 게이지가 두 겹인 이유이고, 묶음 합계는 사용자가 눈으로 더한 값과 같아야 한다
+- **`dailyAllowance`는 0 아래로 내려가지 않는다.** `remaining`은 사실대로 음수를 낸다
+- `budget`은 **예산이 없으면 통째로 `null`**이다. `amount: 0`을 내리지 않는다
 - 여행이 끝났으면 `budget.dailyAllowance`가 `null`이 되고 `totals.dailyAverage`가 채워진다. **두 값이 동시에 차지 않는다**
-- `uncategorized` = `category_id IS NULL`. 「정리할 내역 N건」이 `unsortedCount`다
+- `uncategorized` = `category IS NULL`. 「정리할 내역 N건」이 `unsortedCount`다
 
-> **`rows[]`에 편집용 필드를 싣지 않는다.** 행을 누르면 가계부 지출 상세로 간다(`/ledger/transactions/{id}`) — 여행 안에 편집 화면을 두 벌 만들지 않는다(§6).
+> **`TRANSFER`·`INCOME` 필터가 없어졌다.** v2.2는 원장을 읽었기 때문에 카드 대금 납부와 환불을 걸러내야 했다. `trip_expense`에는 **지출만** 있으므로 거를 것이 없다 — 그 대가로 생겼던 문제(환불이 목록에 안 보이는데 총액만 줄던 것)도 함께 사라진다.
+
+### POST `/api/travel/trips/{tripId}/expenses`
+
+```json
+{ "occurredOn": "2026-10-27", "amount": null, "title": null,
+  "category": null, "paymentMethod": "국민 체크", "status": "CONFIRMED",
+  "fx": { "currency": "JPY", "amount": 1200.00, "rate": null } }
+→ 201 { "expenseId": 4402, "amount": 11300,
+        "fx": { "currency": "JPY", "amount": 1200.00, "rate": 9.4166 } }
+```
+
+- **`amount` 또는 `fx` 중 하나는 있어야 한다.** 둘 다 없으면 400(`TRAVEL-ERR-027`)
+- **`title`·`category` 없이 저장된다.** 카테고리를 고르느라 기록을 포기하느니 나중에 채운다([명세 §6.1](Travel-Spec-v2-2))
+- `fx.rate`가 `null`이면 서버가 `ExchangeRateService`(ECB 고시)로 채우고 **그 값을 거래에 고정**한다. 조회 시 재계산하지 않는다
+- **ECB에 못 닿아도 200이다.** `rate: null`로 돌려주고 화면이 직접 입력 칸을 연다 — 환율 때문에 기록을 막지 않는다
+- 통화 기본값(오늘 도시)·결제수단 기본값(직전에 쓴 것)은 **FE가 정한다.** 서버가 「직전」을 추측하지 않는다
+- 오프라인이면 **입력 자체를 막는다**([D-33](Travel-Open-Items)). 큐에 쌓아 나중에 보내지 않는다
+
+### PATCH `/api/travel/trips/{tripId}/expenses/{id}`
+
+**부분 수정**이다. 보낸 필드만 바뀐다. 지난 예정의 「확정」 버튼도 이 통로를 쓴다(`{"status": "CONFIRMED"}`).
+
+`fx`를 다시 보내면 환율이 다시 고정된다 — 카드사가 실제로 적용한 환율이 며칠 뒤 청구서에 찍히고 고시 환율과 다른 경우를 위한 길이다([명세 §4.3](Travel-Spec-v2-2)).
+
+### DELETE `/api/travel/trips/{tripId}/expenses/{id}`
+
+소프트 삭제. 되돌리기는 **화면 토스트에서 즉시**만 연다 — 휴지통 화면을 만들지 않는다.
+
+> **상쇄하지 않고 지운다.** 「원장은 지우지 않고 상쇄한다」는 원장이라서 있던 규칙이고, 이건 원장이 아니다.
 
 ### PUT `/api/travel/trips/{tripId}/budget`
+
+**v2.2 그대로다.**
 
 ```json
 { "amount": 800000 }   → 200 { "amount": 800000 }
 { "amount": null }     → 200 { "amount": null }    // 예산 해제
 ```
 
-- 여행이 갖는 **유일한 경비 쓰기**다. 지출 입력은 가계부 API로 나간다
 - `amount <= 0`은 400(`TRAVEL-ERR-024`). 예산 0은 「안 정함」과 구분되지 않는다 — 해제는 `null`로 한다
+- 예산은 계속 `trip.budget_amount`다([D-28](Travel-Open-Items) 유지). **이번 변경에 예산은 손댈 곳이 없다**
 
-### 지출 입력은 가계부 API다
+### 폐기 — `POST /expenses/attach` · `/detach`
 
-빠른 입력 시트(§6.1)가 보내는 요청은 **`POST /api/ledger/transactions`**이고, 여기에 `tripId`가 붙는다.
-
-```json
-{ "type": "EXPENSE", "occurredOn": "2026-10-27", "assetId": 3,
-  "categoryId": null, "title": null, "tripId": 12,
-  "fx": { "currency": "JPY", "amount": 1200.00, "rate": null } }
-```
-
-- **`categoryId`·`title` 없이 저장된다.** 카테고리를 고르느라 기록을 포기하느니 나중에 채운다(§6.1)
-- `fx.rate`가 `null`이면 서버가 ECB 고시로 채우고 **그 값을 거래에 고정**한다(가계부 §11.1). 조회 시 재계산하지 않는다
-- 통화 기본값(오늘 도시)·결제수단 기본값(직전에 쓴 것)은 **FE가 정한다.** 서버가 「직전」을 추측하면 여행 밖 지출까지 끌어온다
-- 오프라인이면 **입력 자체를 막는다**(§6.2). 큐에 쌓아 나중에 보내지 않는다
-
----
+**삭제한다.** 기간으로 걸러 기존 원장 거래를 여러 건 붙이던 통로였다. **붙일 원장이 없다.**
 
 ## 9. 에러
 
@@ -979,6 +994,10 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 | **(v2.2)** 준비 항목 없음 · 남의 여행 항목 · 순서 요청에 다른 분류 id | 404 | `TRAVEL-ERR-022` |
 | **(v2.2)** `dueDaysBefore < 0` | 400 | `TRAVEL-ERR-023`. 「출발 3일 후」는 준비가 아니다 |
 | **(v2.2)** 예산 `amount <= 0` | 400 | `TRAVEL-ERR-024`(경비 묶음에서 추가). 예산 해제는 `null`이지 0이 아니다 |
+| **(v2.3)** 경비 없음 · 남의 여행 경비 | 404 | `TRAVEL-ERR-026`. 리소스별 404를 두는 관례(001·006·008·014·022)를 따른다 |
+| **(v2.3)** `amount`·`fx` 둘 다 없음 · 0 이하 | 400 | `TRAVEL-ERR-027`. 금액 없는 지출은 기록이 아니다 |
+| **(v2.3)** 고시표에 없는 통화 | 400 | `TRAVEL-ERR-028`. **사용자 입력이 틀린 것**이다 |
+| **(v2.3)** ECB에 못 닿음 | **200** | 에러로 만들지 않는다. `rate: null`로 내리고 화면이 직접 입력 칸을 연다 — 환율 때문에 기록을 막지 않는다 |
 | **(#1368)** 같은 날짜끼리 교체 | 400 | `TRAVEL-ERR-025`. 조용히 성공으로 답하면 화면이 틀린 날짜를 보내도 「바꿨어요」만 돌아온다 |
 | **(#1368)** 교체 대상이 기간 밖 · 보관함(`null`) | 400 | 기간 밖은 `TRAVEL-ERR-007`, `null`은 요청 검증에서 걸린다 |
 | **(v2.2)** 오프라인에서 체크·입력 시도 | — | 서버까지 오지 않는다. FE가 컨트롤을 비활성으로 막는다(§6.2 · §13) |

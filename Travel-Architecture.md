@@ -70,7 +70,7 @@ URL이 소유하는 상태: **선택 날짜(`?day=`) · 보드/지도 모드(경
 | 계층 | 위치 | 내용 |
 |---|---|---|
 | 엔티티 | `orino-domain-rdb` → `ds.project.orino.domain.planner.travel` | `Trip`, `TripActivity`, `TravelPlace`, `TripActivityLog`, `TripActivityPhoto` + Repository |
-| **준비 엔티티 (v2.2)** | `ds.project.orino.domain.planner.travel` | `TripPrepItem` + Repository. **경비 엔티티는 없다** — `LedgerTransaction.tripId` 하나로 끝난다([§11](#11-v22-여행이-가계부를-읽는다)) |
+| **준비·경비 엔티티** | `ds.project.orino.domain.planner.travel` | `TripPrepItem`(v2.2) · **`TripExpense`(v2.3)** + Repository. ~~경비 엔티티는 없다~~ → 가계부 제거로 여행이 자기 장부를 갖는다([§11](#11-v23-여행이-자기-경비를-갖는다)) |
 | 알림 엔티티 | `ds.project.orino.domain.planner.push` | `PushSubscription`, `PushNotification` (**여행 전용 아님 — 공용 설계**) |
 | 애플리케이션 | `orino-app-api` → `ds.project.orino.planner.travel` | Controller · Service · DTO (`trip` / `activity` / `place` / `log` / `tool` / **`prep` · `expense`(v2.2)** 하위 패키지) |
 | 외부 클라이언트 | `ds.project.orino.planner.travel.client` | `GooglePlacesClient`, `OpenMeteoClient`, `EcbFxClient` — 전부 `RestClient`. `GoogleRoutesClient`는 #1208에서 제거 |
@@ -320,45 +320,59 @@ https://www.google.com/maps/dir/?api=1
 
 ---
 
-## 11. (v2.2) 여행이 가계부를 읽는다
+## 11. (v2.3) 여행이 자기 경비를 갖는다
 
-> ⚠️ **이 절은 대체됐다 (2026-09-20).** 가계부를 제거하므로([Ledger-Removal](Ledger-Removal)) 경비는 **여행 전용 장부**(`trip_expense`)로 독립한다. 아래 내용은 「원장은 가계부 하나뿐이다」를 전제로 쓰였고 그 전제가 사라졌다 — 새 정본은 [Travel-Expense-Standalone](Travel-Expense-Standalone), 결정은 [D-43](Travel-Open-Items)이다. 본문은 0단계 구현과 함께 갱신한다.
+> **2026-09-20에 뒤집혔다.** v2.2에서 이 절의 제목은 「여행이 가계부를 읽는다」였다. 경비는 `ledger_transaction` 위의 읽기 뷰였고, 그 근거는 「원장은 가계부 하나뿐이다」 하나였다. [가계부를 제거하므로](Ledger-Removal) 그 근거가 사라졌다 — [D-43](Travel-Open-Items) · [Travel-Expense-Standalone](Travel-Expense-Standalone).
 
-경비는 **여행 도메인에 테이블을 만들지 않는다.** 원장은 가계부 하나뿐이다([확정 명세 v2.2 §3](Travel-Spec-v2-2) · 가계부 §3-10). 그래서 이 기능의 아키텍처는 대부분 **경계를 어디에 긋느냐**의 문제다.
+경비는 **여행 도메인의 테이블(`trip_expense`)을 갖는다.** 이 기능의 아키텍처는 이제 경계 문제가 아니라 **「어디까지 따라오게 두지 않을 것인가」**의 문제다.
 
-### 11.1 의존 방향은 한쪽뿐이다
+### 11.1 다른 모듈을 읽지 않는다
 
 ```
 travel.expense.TripExpenseService
-    └─> ledger.transaction.LedgerTransactionQueryService   (읽기)
-    └─> Trip.budgetAmount                                   (여행이 가진 유일한 쓰기)
-
-ledger.*  ──X──>  travel.*        가계부는 여행을 호출하지 않는다
+    └─> TripExpenseRepository        (읽기·쓰기 — 여행이 소유한다)
+    └─> Trip.budgetAmount            (예산)
+    └─> tools.ExchangeRateService    (환율 — 여행/도구가 원래 갖고 있던 것)
 ```
 
-- **여행 → 가계부만 있고 그 반대는 없다.** 가계부가 여행을 부르기 시작하면 두 모듈이 서로를 기다리게 되고, 「원장이 진실」이라는 규칙이 코드에서 흐려진다
-- 가계부에 생기는 것은 **컬럼 하나와 파라미터 몇 개**다: `ledger_transaction.trip_id`, `POST /transactions`의 `tripId`, `GET /transactions?tripId=`·`excludeTrip=`, 월 예산 응답의 `tripExpense`
-- 여행 화면의 지출 쓰기는 **가계부 API로 직접 나간다**(FE → `/api/ledger/transactions`). 여행 BE가 중계하지 않는다 — 중계하면 입력 검증·환율 확정·청구서 편입 로직이 두 곳에 생긴다
+- **v2.2에 있던 `ledger.*` 화살표가 전부 사라진다.** 남은 바깥 참조는 `ExchangeRateService` 하나이고, 그것은 애초에 여행/도구 소유다(`EcbRatesClient`, ECB 무료)
+- **쓰기도 여행 BE가 받는다.** v2.2는 FE가 `POST /api/ledger/transactions`로 직접 쏘는 구조였다 — 「중계하면 입력 검증·환율 확정이 두 곳에 생긴다」가 그때의 근거였는데, **두 곳 중 한 곳이 없어졌다.** 이제 중계가 아니라 그냥 자기 것이다
+- FK도 여행 안에서 닫힌다: `trip_expense.trip_id → trip(id)` **`ON DELETE CASCADE`**
 
-> **DB 레벨의 방향은 반대다.** FK는 `ledger_transaction.trip_id → trip(id)`이라 가계부 테이블이 여행 테이블을 가리킨다. **ON DELETE SET NULL**이라 여행을 지워도 지출은 남고 연결만 끊긴다 — 「여행을 지워도 쓴 돈은 남는다」(§3)가 애플리케이션 코드가 아니라 **DB 제약으로** 보장된다.
+> **FK 방향과 의미가 함께 뒤집혔다.** v2.2는 `ledger_transaction.trip_id → trip(id)` **`SET NULL`**이었다 — 「여행을 지워도 쓴 돈은 원장에 남는다」를 DB 제약으로 보장한 것이다. **남을 원장이 없어졌으므로** `CASCADE`가 된다. 준비 항목(`trip_prep_item`)과 같은 취급이다: 그 여행이 없으면 아무 뜻도 없다.
 
-### 11.2 조립은 여행 쪽에서 한다
+### 11.2 여행 안에 가계부를 다시 짓지 않는다
 
-`GET /trips/{id}/expenses`가 하는 일:
+떼어 내면서 **함께 따라오기 쉬운 것들을 명시적으로 막는다.** 하나씩은 다 그럴듯하고, 다 붙이면 가계부다.
 
-1. 가계부에서 `trip_id = ?`인 거래를 `occurred_on` 순으로 읽는다 (`TRANSFER` 제외 — 카드 대금 납부가 여행 경비로 새는 자리다)
+| 따라오지 않는 것 | 대신 |
+|---|---|
+| `ledger_category` | **고정 프리셋 여섯** (`FOOD`·`TRANSPORT`·`STAY`·`SIGHT`·`SHOPPING`·`ETC`), NULL 허용. 관리 화면·순서·삭제 시 재배정이 전부 안 생긴다 |
+| `ledger_asset` | `payment_method VARCHAR(40)` **자유 텍스트**. 잔액을 볼 원장이 사라져 자산이 실체를 가질 이유가 없다 |
+| `ScheduledPromotionScheduler` | **새 스케줄러 없음.** 지난 예정은 조회가 `overdue`로 표시하고 사람이 확정한다 |
+| 자산·잔액·이체·청구서·정기 항목 | **아무것도.** 여행 경비에는 **지출만** 있다 |
+| 환불 상쇄 거래 | 그냥 **고치거나 지운다**(소프트 삭제). 원장이 아니다 |
+
+> **스케줄러를 늘리지 않는 것이 이 절의 유일한 수치 약속이다.** 가계부 제거로 앱의 `@Scheduled`가 **7개 → 3개**가 되는데([Periodic-Loops](Periodic-Loops)), 여기서 하나를 도로 늘리면 방향이 반대다.
+
+### 11.3 조립은 그대로 여행 쪽에서 한다
+
+`GET /trips/{id}/expenses`가 하는 일은 **출처만 바뀌고 나머지는 v2.2와 같다.**
+
+1. `trip_expense`에서 `trip_id = ?`인 행을 `occurred_on` 순으로 읽는다 (**`TRANSFER` 제외 필터가 없어진다** — 이체라는 개념 자체가 없다)
 2. `trip_day`와 맞춰 **출발 전 / N일차·기준 도시 / 다녀온 뒤**로 묶는다
 3. `trip.budget_amount`와 합쳐 게이지·하루 사용 가능액을 만든다
 
-- **집계는 전부 `amount`(원화 환산액)로만 한다.** `fx_*`를 읽는 집계는 하나도 없다 — 있으면 설계가 틀어진 신호다(가계부 §11.1과 같은 규칙)
+- **집계는 전부 `amount`(원화 환산액)로만 한다.** `fx_*`를 읽는 집계는 하나도 없다 — 있으면 설계가 틀어진 신호다
 - **그룹 라벨을 저장하지 않는다.** 기준 도시를 바꾸면 라벨이 따라 움직여야 한다
-- 「이 달 여행으로 41만」(월 예산 화면 한 줄)은 **가계부가 자기 데이터로 계산한다** — `trip_id IS NOT NULL`인 그 기간의 지출 합. 여행 모듈을 호출하지 않는다
+- **환율은 저장 시점에 굳는다.** 조회에서 다시 계산하지 않는다 — 다녀온 여행의 총액이 매일 바뀌면 그건 사실이 아니라 시세다
+- ~~「이 달 여행으로 41만」(월 예산 화면 한 줄)~~ — **없어진다.** 월 예산 화면이 사라진다
 
-### 11.3 준비는 여행 안에서 끝난다
+### 11.4 준비는 여행 안에서 끝난다
 
-`trip_prep_item` 하나와 CRUD가 전부다. 외부 연동도, 다른 모듈 참조도 없다. **그래서 준비를 먼저 낸다**(§16) — 가계부의 어떤 것도 기다리지 않는다.
+`trip_prep_item` 하나와 CRUD가 전부다. 외부 연동도, 다른 모듈 참조도 없다. **그래서 준비를 먼저 냈다**(§16) — 당시 가계부의 어떤 것도 기다리지 않았다. 경비가 독립한 지금은 **경비도 같은 모양**이 됐다(§11.1).
 
-### 11.4 준비 알림은 기존 스케줄러에 얹는다
+### 11.5 준비 알림은 기존 스케줄러에 얹는다
 
 새 스케줄러를 만들지 않는다. `push_notification`에 `type='PREP_REMINDER'` 행 하나를 예약하고 기존 `NotificationScheduler` 폴링이 가져간다.
 
@@ -376,7 +390,7 @@ ledger.*  ──X──>  travel.*        가계부는 여행을 호출하지 �
 - 「출발했나」의 기준도 **첫날 기준 도시의 오늘**이다. 여행 상태·D-day·준비 기한이 쓰는 시계와 같은 것을 쓴다
 - 알림 클릭 → `/travel/trips/{id}/prep`
 
-### 11.5 여행 스코프 — 라우트가 갖는다
+### 11.6 여행 스코프 — 라우트가 갖는다
 
 준비·경비는 **여행마다 따로**다. 그 여행이 어디서 정해지는지를 한 곳으로 고정한다.
 
@@ -390,7 +404,7 @@ ledger.*  ──X──>  travel.*        가계부는 여행을 호출하지 �
 - 사이드바 트리와 폴백 화면은 **같은 배열**(`GET /summary`의 `trips[]`)을 읽는다. 두 곳이 다른 출처를 쓰면 사이드바에는 있는데 고를 수는 없는 여행이 생긴다
 - `trips[]`의 `prep`·`expense`는 **여행 수에 비례하는 유일한 집계**다. 진행 중·예정만 담기 때문에 두어 건으로 끝난다 — 다녀온 여행까지 세면 여행이 쌓일수록 요약이 무거워진다([D-39](Travel-Open-Items))
 
-### 11.6 오프라인
+### 11.7 오프라인
 
 준비·경비 모두 **기존 규칙 그대로**다(§7). `GET /api/travel/trips/*/prep`·`/expenses`는 NetworkFirst 캐시에 얹히고, 쓰기는 진입 자체를 막는다.
 

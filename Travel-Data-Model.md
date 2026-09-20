@@ -2,9 +2,9 @@
 
 > [확정 명세 v2.2](Travel-Spec-v2-2) · [v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
 >
-> ⚠️ **2026-09-20 갱신 예정.** 가계부 제거로 경비가 **`trip_expense`** 테이블을 갖는다 → [Travel-Expense-Standalone §5](Travel-Expense-Standalone) · [D-43](Travel-Open-Items). 아래 §2.12(「여행 경비는 테이블이 없다」)는 폐기됐고, 본문은 0단계 구현과 함께 갱신한다.
+> **v2.2에서 여행이 갖는 새 테이블은 `trip_prep_item` 하나였다.** 경비는 테이블을 만들지 않고 `ledger_transaction.trip_id`로 연결만 했다 → [§2.11](#211-trip_prep_item-v22-신규)
 >
-> ~~v2.2에서 여행이 갖는 새 테이블은 `trip_prep_item` 하나뿐이다.~~ → [§2.11](#211-trip_prep_item-v22-신규)
+> **v2.3(2026-09-20)에서 뒤집혔다.** [가계부 제거](Ledger-Removal)로 경비가 **`trip_expense`**를 갖는다 → [§2.12](#212-trip_expense-v23-신규) · [D-43](Travel-Open-Items) · [Travel-Expense-Standalone](Travel-Expense-Standalone)
 >
 > **v2.1(다구간)로 스키마가 바뀐다.** `trip`에서 목적지 6개 컬럼이 빠지고 `trip_day`·`trip_stay`가 생긴다 → [§2.8](#28-trip_day-v21-신규) · [§2.9](#29-trip_stay-v21-신규) · [§4 마이그레이션](#4-마이그레이션-순서). 아래 `trip`·`travel_place` 표에 v2.1 표시를 달아 두었다.
 >
@@ -24,7 +24,7 @@ trip 1 ──< trip_activity ──? travel_place        (activity.place_id, NUL
  ├──< trip_stay ──? travel_place                 (v2.1) stay.place_id, NULL 허용
  ├──< trip_prep_item                             (v2.2) 준비 항목. 장소도 날짜도 갖지 않는다
  │
- └──? ledger_transaction.trip_id                 (v2.2) 여행 경비 — 가계부 원장의 컬럼이다
+ ├──< trip_expense                               (v2.3) 여행 경비. 지출만 갖는다 — 잔액도 이체도 없다
  │
  └──< push_notification >── push_subscription (발송 시점 조인, FK 아님)
 
@@ -47,7 +47,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `trip_activity_photo` | 기록 사진 0~10장 (MinIO key) |
 | `push_subscription` | 브라우저 푸시 구독. **여행 전용 아님 — 공용** |
 | `push_notification` | 예약된 알림 1건. 발송 스케줄러가 폴링 |
-| `trip_expense` | **만든다 (2026-09-20 결정).** 가계부 제거로 여행이 자기 장부를 갖는다 → [Travel-Expense-Standalone §5](Travel-Expense-Standalone) · [D-43](Travel-Open-Items). 아래 §2.12는 폐기 |
+| `trip_expense` | **(v2.3)** 여행 지출 1건. 원 단위 금액 + 외화 근거 + 고정 카테고리. **원장이 아니다** — 잔액·이체·청구서가 없다 |
 
 ---
 
@@ -331,25 +331,54 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 >
 > **묶음의 순서 컬럼도 두지 않는다.** 묶음의 자리는 **그 안의 최소 `display_order`**에서 조회 시 나온다(「묶음 없음」만 예외로 맨 앞). 순서를 따로 저장하면 항목을 옮길 때마다 둘을 맞춰야 하고, 어긋난 것이 화면에는 보이지 않는다. `idx_prep_trip_category_order`를 그대로 타므로 인덱스도 늘지 않는다.
 
-### ~~2.12 여행 경비는 테이블이 없다 (v2.2)~~ — **폐기 (2026-09-20)**
+### 2.12 `trip_expense` **(v2.3 신규)**
 
-> 가계부 제거로 전제(「원장은 가계부 하나뿐이다」)가 사라졌다. 경비는 `trip_expense`를 갖는다 → [Travel-Expense-Standalone §5](Travel-Expense-Standalone) · [D-43](Travel-Open-Items). 아래는 옛 내용이다.
+> **v2.2는 이 테이블을 만들지 않기로 했었다.** 「`trip_expense`를 만들지 않는다 — 원장은 가계부 하나뿐이다」가 [D-27](Travel-Open-Items)이었고, 여행 경비는 `ledger_transaction` 중 `trip_id`가 이 여행인 행이었다. [가계부를 제거하므로](Ledger-Removal) 그 근거가 사라졌다 → [D-43](Travel-Open-Items).
 
-`trip_expense`를 만들지 않는다. **원장은 가계부 하나뿐이다**(v2.2 §3 · 가계부 §3-10).
-
-여행 경비 = `ledger_transaction` 중 `trip_id`가 이 여행인 행. 그 컬럼 하나가 v2.2 경비의 전부다.
-
-| 컬럼 | 위치 | 설명 |
+| 컬럼 | 타입 | 설명 |
 |---|---|---|
-| `trip_id` | `ledger_transaction` | **FK→trip(id), NULL, ON DELETE SET NULL** — 여행을 지워도 지출은 남고 연결만 끊긴다(v2.2 §3) |
-| `budget_amount` | `trip` | 여행 예산. 가계부의 `ledger_budget`에 넣지 않는다([D-28](Travel-Open-Items)) |
+| `id` | BIGINT PK | |
+| `trip_id` | BIGINT NOT NULL | **FK→trip(id), `ON DELETE CASCADE`** |
+| `member_id` | BIGINT NOT NULL | 소유권 확인 |
+| `occurred_on` | DATE NOT NULL | **결제한 날.** 여행 기간으로 옮기지 않는다([D-34](Travel-Open-Items)) |
+| `title` | VARCHAR(100) NULL | 금액만 적고 저장하는 길이 있다 |
+| `amount` | BIGINT NOT NULL | **원 단위.** 집계는 전부 이 값만 읽는다 |
+| `category` | VARCHAR(20) NULL | `FOOD`·`TRANSPORT`·`STAY`·`SIGHT`·`SHOPPING`·`ETC`. **NULL = 미분류** |
+| `payment_method` | VARCHAR(40) NULL | 자유 텍스트 라벨 |
+| `status` | VARCHAR(20) NOT NULL | `CONFIRMED` · `SCHEDULED`. 기본값 `CONFIRMED` |
+| `fx_currency` / `fx_amount` / `fx_rate` | VARCHAR(3) / DECIMAL(18,2) / DECIMAL(18,6) | 표시용이자 근거. **저장 시점에 굳는다** |
+| `created_at` / `updated_at` / `deleted_at` | | 소프트 삭제 |
 
-- 인덱스 `idx_ledger_tx_trip (trip_id, occurred_on)` — 경비 화면이 읽는 유일한 경로다
-- **집계는 `amount`(원화 환산액)로만 한다.** `fx_*` 3개는 표시용이자 근거다(가계부 §11.1)
-- **`type='TRANSFER'`는 합계에서 빠진다.** 카드 대금 납부(`source='CARD_PAYMENT'`)가 여행 경비로 새는 것을 여기서 막는다(v2.2 §4.2 · 가계부 원장 불변식 2·5를 그대로 쓴다)
+인덱스: `idx_trip_expense_trip (trip_id, occurred_on)` — 경비 화면이 읽는 유일한 경로다.
+
+#### FK가 `CASCADE`인 이유 — v2.2와 정반대다
+
+`ledger_transaction.trip_id`는 **`ON DELETE SET NULL`**이었다. 「여행을 지워도 쓴 돈은 원장에 남는다」를 애플리케이션이 아니라 DB 제약으로 보장한 것이다.
+
+**남을 원장이 없어졌다.** 그래서 `trip_expense`는 `CASCADE`다 — `trip_prep_item`과 같은 취급이 된다. 「여권 챙기기」가 그 여행 없이 뜻이 없듯, 이제 그 지출도 그렇다.
+
+#### 여행 안에 가계부를 다시 짓지 않는다
+
+| 만들지 않는 것 | 대신 |
+|---|---|
+| 카테고리 테이블 | **고정 프리셋 여섯**을 `VARCHAR` 한 칸에. 관리 화면·순서·삭제 시 재배정이 안 생긴다([D-31](Travel-Open-Items)과 같은 이유) |
+| 자산 테이블 | `payment_method` **자유 텍스트**. 잔액을 볼 원장이 사라져 자산이 실체를 가질 이유가 없다 |
+| 이체·청구서·정기 항목 | **없다.** 여행 경비에는 지출만 있다 |
+| 상쇄 거래 | 고치거나 **지운다**(소프트 삭제). 원장이 아니다 |
+
+- **집계는 `amount`(원화 환산액)로만 한다.** `fx_*` 3개는 표시용이자 근거다
+- ~~**`type='TRANSFER'`는 합계에서 빠진다**~~ — **그럴 일이 없다.** 이체라는 개념이 테이블에 없으므로 「카드 대금 납부가 여행 경비로 샌다」는 문제 자체가 성립하지 않는다
 - 「출발 전 / N일차·도시 / 다녀온 뒤」 그룹은 `occurred_on`과 `trip_day`로 **조회 시 파생**한다. 그룹 라벨을 저장하면 기준 도시를 바꿨을 때 조용히 옛 도시가 남는다
+- `budget_amount`는 계속 **`trip`이 갖는다**([D-28](Travel-Open-Items) 유지). `ledger_budget`에 넣지 않은 판단이 여기서 값을 한다 — **이번 변경에 예산은 손댈 곳이 없다**
 
-> 이 결정의 대가는 **여행 도메인이 가계부 도메인을 읽는다**는 것이다. 방향을 한쪽으로 고정한다 — 여행 → 가계부만 있고 그 반대는 없다([아키텍처 §11](Travel-Architecture) · [D-27](Travel-Open-Items)).
+#### 이관
+
+`ledger_transaction` → `trip_expense`. 대상은 `trip_id IS NOT NULL AND type='EXPENSE' AND deleted_at IS NULL`.
+
+- `payment_method`는 `ledger_asset.name`을 **문자열로 복사**한다
+- 카테고리는 **이름이 확실한 것만** 여섯 프리셋에 매핑하고 나머지는 **NULL**로 둔다 — 화면이 「정리할 내역 N건」으로 잡아 준다
+- **이관은 복사다.** 원본을 지우지 않는다. 원본은 [제거 3단계](Ledger-Removal)에서 테이블째 사라진다
+- **검증**: 이관 전후로 각 여행의 확정 지출 합계가 같아야 한다
 
 ---
 
@@ -387,7 +416,8 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 | `054-create-travel-move.yaml` | — | `travel_move` (#1208). **백필 없음** — 자동 계산값은 Redis 캐시였고 캐시는 진실이 아니다. 배포 직후 모든 구간이 빈 상태로 시작한다 |
 | **`064-create-trip-prep-item.yaml`** | **v2.2-1** | `trip_prep_item` 생성 + `trip.budget_amount` 컬럼 추가. **백필 없음** — 준비 목록은 처음부터 비어 있는 것이 맞다(템플릿을 만들지 않기로 했다, §15) |
 | **`066-add-prep-section-label.yaml`** | **v2.2 후속** | `trip_prep_item.section_label` 추가([#1358](https://github.com/wcorn/orino/issues/1358)). **백필 없음** — 기존 항목은 전부 「묶음 없음」이고, 그 상태의 화면은 넣기 전과 같다 |
-| **`065-add-trip-id-to-ledger-transaction.yaml`** | **v2.2-2** | `ledger_transaction.trip_id` + `idx_ledger_tx_trip`. **가계부 스키마를 여행이 고치는 유일한 파일**이다 |
+| ~~**`065-add-trip-id-to-ledger-transaction.yaml`**~~ | ~~v2.2-2~~ | `ledger_transaction.trip_id` + `idx_ledger_tx_trip`. **가계부 스키마를 여행이 고치는 유일한 파일**이었다 — 가계부 제거 3단계에서 테이블과 함께 사라진다 |
+| **`070-create-trip-expense.yaml`** | **v2.3** | `trip_expense` 생성 + **이관 SQL**. `064`가 넣은 `trip.budget_amount`는 그대로 쓴다 — 건드릴 것이 없다 |
 
 > **`064`에 `trip.budget_amount`를 같이 넣는다.** 준비만 먼저 나가는 단계(§16)에서 예산 컬럼은 아무도 안 읽지만, 여행 테이블을 두 번 ALTER 하는 것보다 낫다. NULL 허용이라 기존 행에 영향이 없다.
 >
