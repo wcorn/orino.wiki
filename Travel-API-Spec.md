@@ -26,7 +26,7 @@
 > |---|---|
 > | 신규 | 준비 `/trips/{id}/prep` · `/prep/items/{itemId}` · 순서 `PUT /trips/{id}/prep/order` |
 > | 신규 | 경비 `GET /trips/{id}/expenses` · 예산 `PUT /trips/{id}/budget` |
-> | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=`·`?excludeTrip=` → [가계부 API](Ledger-API-Spec) |
+> | 신규(가계부) | `POST /api/ledger/transactions`에 **`tripId`** · `GET /transactions?tripId=`·`?excludeTrip=` → [가계부 API](Ledger-Archive) |
 > | 신규(여행) | **`POST /trips/{tripId}/expenses/attach`·`/detach`** — 붙이는 것은 여행의 일이다(#1327) |
 > | 요약·보드 | `summary.ongoing`에 `prep`(진행률·기한 지남) · `expense`(예산·쓴 돈) 추가. **예산 미설정이면 `budget: null`** — 0을 내리지 않는다 |
 > | 요약 | **`trips[]`(진행 중·예정) + `completedCount`** — 사이드바 여행 트리와 폴백 화면이 함께 읽는다([§2.1](#21-trips--사이드바-여행-트리-v22)) |
@@ -861,6 +861,8 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 ---
 
 ## 11. 경비 **(v2.2)**
+
+> ⚠️ **이 절은 대체됐다 (2026-09-20).** 가계부를 제거하므로([Ledger-Removal](Ledger-Removal)) 경비는 **여행 전용 장부**(`trip_expense`)로 독립한다. 아래 내용은 「원장은 가계부 하나뿐이다」를 전제로 쓰였고 그 전제가 사라졌다 — 새 정본은 [Travel-Expense-Standalone](Travel-Expense-Standalone), 결정은 [D-43](Travel-Open-Items)이다. 본문은 0단계 구현과 함께 갱신한다.
 
 ### POST `/api/travel/trips/{tripId}/expenses/attach` · `/detach` **(#1327)**
 

@@ -152,22 +152,17 @@ orino는 개인용 서비스 플랫폼이다. 다양한 기능 모듈을 점진�
 - [화면 설계](Shortlink-UI-Design) — 디자인 핸드오프 흡수
 - [결정 기록](Shortlink-Open-Items)
 
-## 모듈 11: 가계부 (Ledger)
+## 모듈 11: 가계부 (Ledger) — **폐기 (2026-09-20)**
 
-**이미 쓴 돈과 앞으로 나갈 돈을 한 화면에 놓아, "이번 달 얼마 쓰게 되고 월말에 얼마 남나"에 답한다.** 자산(카드·계좌) 단위 복식부기 + 카드 청구 사이클 정산 + 정기 항목(구독·보험·자동이체) 자동 기록. 수동 입력의 통제권은 사람이 갖고 계산은 서비스가 한다. 📝 기획 완료 (2026-08-28, [Epic #1257](https://github.com/wcorn/orino/issues/1257))
+**제거한다.** 안 쓴다 — 손으로 적는 부담이 도구의 가치보다 컸다. 계산(카드 사이클·정기 항목·예정 타임라인)은 약속대로 됐지만, 매 건을 사람이 적는다는 전제를 없애지 못했다.
 
-> **네 번째 워크스페이스다.** `/select`가 **여행 · 일상 · 링크 · 가계부** 4카드가 되고, 사이드바 스위처는 224px에 4칸이 들어가지 않아 **드롭다운으로 바뀐다**. PRD 초안의 「일상 워크스페이스 소속」은 폐기했다([결정 기록 D-1](Ledger-Open-Items)).
+> **여행 경비는 살린다.** 가계부 원장 위에 얹혀 있던 경비(TRV-014)를 여행 전용 장부로 독립시킨 뒤에 지운다 — 순서가 안전의 전부다.
 >
-> **신규 배포 대상도 유료 외부 API도 없다.** 공휴일(`HolidayQueryService`)·환율(`EcbRatesClient`, ECB 무료)은 이미 있는 것을 쓴다. 대신 **원장에 쓰는 스케줄러가 생긴다** — 중복 기록은 애플리케이션 락이 아니라 `UNIQUE(recurring_id, occurrence_date)`로 막는다([D-2](Ledger-Open-Items)).
+> 설계 문서 8개는 [Ledger-Archive](Ledger-Archive) 하나로 압축했다.
 
-- [**확정 명세 v1·v1.5·v2**](Ledger-Spec) — **정본**(§ 번호 인용 유지)
-- [덧붙인 명세: 청약 · 대출 · 마이너스통장](Ledger-Spec-Savings-Loan) — 2026-09-13
-- [유스케이스](Ledger-Usecase)
-- [시스템 아키텍처](Ledger-Architecture)
-- [데이터 모델링](Ledger-Data-Model)
-- [API 설계](Ledger-API-Spec)
-- [화면 설계](Ledger-UI-Design) — 디자인 핸드오프 흡수
-- [결정 기록](Ledger-Open-Items)
+- [**제거 계획**](Ledger-Removal) — **정본**. 단계 0~3 · 데이터 처리 · 완료 판정
+- [보관 요약](Ledger-Archive) — 무엇을 만들었고, 어떤 결정을 했고, 무엇이 안 됐나
+- [여행 경비 독립](Travel-Expense-Standalone) — 경비의 새 자리
 
 ## 모듈 3: Tools (보류)
 

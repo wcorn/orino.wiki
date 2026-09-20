@@ -2,7 +2,9 @@
 
 > [확정 명세 v2.2](Travel-Spec-v2-2) · [v2.1](Travel-Spec-v2-1) · [v2.0](Travel-Spec-v2) · [유스케이스](Travel-Usecase) · [아키텍처](Travel-Architecture) · [API 설계](Travel-API-Spec)
 >
-> **v2.2(경비 · 준비)에서 여행이 갖는 새 테이블은 `trip_prep_item` 하나뿐이다.** 경비는 테이블을 만들지 않는다 — 원장은 가계부 하나이고 여행은 `ledger_transaction.trip_id`로 연결만 한다 → [§2.11](#211-trip_prep_item-v22-신규) · [§2.12](#212-여행-경비는-테이블이-없다-v22).
+> ⚠️ **2026-09-20 갱신 예정.** 가계부 제거로 경비가 **`trip_expense`** 테이블을 갖는다 → [Travel-Expense-Standalone §5](Travel-Expense-Standalone) · [D-43](Travel-Open-Items). 아래 §2.12(「여행 경비는 테이블이 없다」)는 폐기됐고, 본문은 0단계 구현과 함께 갱신한다.
+>
+> ~~v2.2에서 여행이 갖는 새 테이블은 `trip_prep_item` 하나뿐이다.~~ → [§2.11](#211-trip_prep_item-v22-신규)
 >
 > **v2.1(다구간)로 스키마가 바뀐다.** `trip`에서 목적지 6개 컬럼이 빠지고 `trip_day`·`trip_stay`가 생긴다 → [§2.8](#28-trip_day-v21-신규) · [§2.9](#29-trip_stay-v21-신규) · [§4 마이그레이션](#4-마이그레이션-순서). 아래 `trip`·`travel_place` 표에 v2.1 표시를 달아 두었다.
 >
@@ -45,7 +47,7 @@ travel_place 는 trip 에 종속되지 않는다 — 멤버 단위로 재사용(
 | `trip_activity_photo` | 기록 사진 0~10장 (MinIO key) |
 | `push_subscription` | 브라우저 푸시 구독. **여행 전용 아님 — 공용** |
 | `push_notification` | 예약된 알림 1건. 발송 스케줄러가 폴링 |
-| ~~`trip_expense`~~ | **만들지 않는다.** 여행 경비는 `ledger_transaction`이 갖고 `trip_id`로 연결한다([§2.12](#212-여행-경비는-테이블이-없다-v22)) |
+| `trip_expense` | **만든다 (2026-09-20 결정).** 가계부 제거로 여행이 자기 장부를 갖는다 → [Travel-Expense-Standalone §5](Travel-Expense-Standalone) · [D-43](Travel-Open-Items). 아래 §2.12는 폐기 |
 
 ---
 
@@ -329,7 +331,9 @@ stayCheckout(day) = check_out_date == day                     오늘 체크아�
 >
 > **묶음의 순서 컬럼도 두지 않는다.** 묶음의 자리는 **그 안의 최소 `display_order`**에서 조회 시 나온다(「묶음 없음」만 예외로 맨 앞). 순서를 따로 저장하면 항목을 옮길 때마다 둘을 맞춰야 하고, 어긋난 것이 화면에는 보이지 않는다. `idx_prep_trip_category_order`를 그대로 타므로 인덱스도 늘지 않는다.
 
-### 2.12 여행 경비는 테이블이 없다 **(v2.2)**
+### ~~2.12 여행 경비는 테이블이 없다 (v2.2)~~ — **폐기 (2026-09-20)**
+
+> 가계부 제거로 전제(「원장은 가계부 하나뿐이다」)가 사라졌다. 경비는 `trip_expense`를 갖는다 → [Travel-Expense-Standalone §5](Travel-Expense-Standalone) · [D-43](Travel-Open-Items). 아래는 옛 내용이다.
 
 `trip_expense`를 만들지 않는다. **원장은 가계부 하나뿐이다**(v2.2 §3 · 가계부 §3-10).
 

@@ -322,6 +322,8 @@ https://www.google.com/maps/dir/?api=1
 
 ## 11. (v2.2) 여행이 가계부를 읽는다
 
+> ⚠️ **이 절은 대체됐다 (2026-09-20).** 가계부를 제거하므로([Ledger-Removal](Ledger-Removal)) 경비는 **여행 전용 장부**(`trip_expense`)로 독립한다. 아래 내용은 「원장은 가계부 하나뿐이다」를 전제로 쓰였고 그 전제가 사라졌다 — 새 정본은 [Travel-Expense-Standalone](Travel-Expense-Standalone), 결정은 [D-43](Travel-Open-Items)이다. 본문은 0단계 구현과 함께 갱신한다.
+
 경비는 **여행 도메인에 테이블을 만들지 않는다.** 원장은 가계부 하나뿐이다([확정 명세 v2.2 §3](Travel-Spec-v2-2) · 가계부 §3-10). 그래서 이 기능의 아키텍처는 대부분 **경계를 어디에 긋느냐**의 문제다.
 
 ### 11.1 의존 방향은 한쪽뿐이다
