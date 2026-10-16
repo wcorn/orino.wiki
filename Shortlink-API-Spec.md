@@ -14,7 +14,7 @@
 | 목록 | GET | `/api/shortlinks` | 검색·상태·태그 필터 |
 | 발급 | POST | `/api/shortlinks` | 링크 생성 |
 | 상세 | GET | `/api/shortlinks/{slug}` | 단건(이력 포함) |
-| 수정 | PATCH | `/api/shortlinks/{slug}` | 목적지·메모·태그·만료·비밀번호 |
+| 수정 | PATCH | `/api/shortlinks/{slug}` | 목적지·제목·설명(memo)·태그·만료·비밀번호 |
 | 상태 | POST | `/api/shortlinks/{slug}/toggle` | 활성 ↔ 비활성 |
 | 즐겨찾기 | POST | `/api/shortlinks/{slug}/favorite` | 토글 |
 | 삭제 | DELETE | `/api/shortlinks/{slug}` | 소프트 삭제 |
@@ -47,7 +47,7 @@
 
 ### GET `/api/shortlinks`
 ```
-?query=  슬러그·목적지·메모 부분 일치
+?query=  슬러그·목적지·제목·메모 부분 일치(대소문자 무시)
 &status= ALL | ACTIVE | INACTIVE     // INACTIVE = 꺼짐 + 만료 (화면 칩과 1:1)
 &tag=    태그명
 ```
@@ -64,7 +64,8 @@
   "slug": "9dwqr",
   "shortUrl": "https://s.orino.dev/9dwqr",   // 서버가 조립해 내려준다(FE에 도메인 하드코딩 금지)
   "targetUrl": "https://files.example.com/...",
-  "memo": "부모님께 보낸 8월 흐름",
+  "title": "8월 가족사진",                   // null 가능. 화면은 null이면 짧은 주소를 제목 자리에 둔다
+  "memo": "부모님께 보낸 8월 흐름",           // 화면 라벨은 「설명」
   "tags": ["가족"],
   "custom": false,                            // 커스텀 슬러그 배지
   "favorite": false,
@@ -88,7 +89,8 @@
 {
   "targetUrl": "https://files.example.com/...",   // 필수
   "slug": "jeju",         // 선택. 비우면 자동 5자
-  "memo": "제주 보드",     // 선택
+  "title": "제주 보드",    // 선택. 100자 이내, 공백만이면 null
+  "memo": "가족 공유용",   // 선택. 화면 라벨은 「설명」
   "tags": ["여행"],        // 선택
   "expiresAt": "2026-12-31T23:59:59+09:00",  // 선택
   "password": "····"      // 선택. 있으면 BCrypt로 저장
@@ -126,6 +128,7 @@
 {
   "targetUrl": "https://…",          // 바뀌면 이력 1줄 추가
   "targetChangeReason": "서명 만료로 재발급",  // targetUrl 있을 때만 의미
+  "title": "…",                      // 빈 문자열 = 제목 지우기 / 생략 = 변경 없음
   "memo": "…", "tags": ["가족"],
   "expiresAt": null,                 // null 명시 = 만료 해제
   "password": null                   // null 명시 = 비밀번호 해제 / 문자열 = 재설정

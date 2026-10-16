@@ -32,7 +32,8 @@ member 1 ──< shortlink 1 ──< shortlink_tag
 | member_id | BIGINT | NOT NULL | 소유 멤버(스코프) |
 | slug | VARCHAR(32) | **NOT NULL, UNIQUE** | 소문자 정규화 저장. **불변** |
 | target_url | VARCHAR(2048) | NOT NULL | 현재 목적지 |
-| memo | VARCHAR(255) | NULL | |
+| title | VARCHAR(100) | NULL | 사용자가 붙인 이름(#1424). NULL이면 화면은 짧은 주소를 제목 자리에 둔다. `og_title`로 채우지 않는다 — 그건 목적지가 말하는 제목이라 목적지를 갈면 바뀌어야 하고, 이 칸은 사용자가 붙인 이름이라 남는다 |
+| memo | VARCHAR(255) | NULL | 화면에서는 **「설명」**이다(#1424). 설명 컬럼을 따로 두지 않는다 — 같은 일을 하는 칸이 둘이면 어디에 적을지가 갈린다 |
 | status | VARCHAR(20) | NOT NULL | `ACTIVE` · `DISABLED` · `DELETED` |
 | favorite | BIT(1) | NOT NULL, DEFAULT 0 | 즐겨찾기 |
 | custom_slug | BIT(1) | NOT NULL, DEFAULT 0 | 사용자가 슬러그를 직접 지었는지(「커스텀」 배지). **길이로는 판정할 수 없다** — 5자짜리 커스텀 슬러그가 자동 발급과 구분되지 않는다([API](Shortlink-API-Spec)의 `custom` · [#1236](https://github.com/wcorn/orino/issues/1236)) |
@@ -52,7 +53,7 @@ member 1 ──< shortlink 1 ──< shortlink_tag
 
 > **`UNIQUE(slug)`에 `deleted_at`을 섞지 않는다.** 삭제된 행이 슬러그를 계속 물고 있어야 재발급이 막힌다(명세 §3.1). "삭제된 것만 제외한 부분 UNIQUE"는 이 모듈에서 **버그**다.
 
-> 검색(SL-012)은 `slug` · `target_url` · `memo`에 대한 `LIKE %...%`다. 전용 인덱스를 두지 않는다 — 단일 사용자 규모에서 풀스캔이 문제되지 않고, 링크가 수천 건이 되면 그때 판단한다.
+> 검색(SL-012)은 `slug` · `target_url` · `title` · `memo`에 대한 `LIKE %...%`다. 전용 인덱스를 두지 않는다 — 단일 사용자 규모에서 풀스캔이 문제되지 않고, 링크가 수천 건이 되면 그때 판단한다.
 
 ### 2.2 shortlink_tag
 

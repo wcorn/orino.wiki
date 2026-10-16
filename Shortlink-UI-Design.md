@@ -61,7 +61,7 @@
 
 1. **PageHeader** — title `링크`(`text-display font-semibold`), description `s.orino.dev · 자동 발급 5자, 최종 17자`, actions `<Button><Plus className="size-4"/>새 링크</Button>`
 2. **빠른 발급 바 (SL-002 · 상주)** — `bg-card ring-1 ring-foreground/10 rounded-xl p-3 flex items-center gap-2`. 좌측 `size-8 rounded-lg bg-accent text-accent-foreground grid place-items-center` + Link2 `size-4`. 가운데 border 없는 input(placeholder `URL 붙여넣고 Enter — 짧은 주소가 바로 만들어지고 클립보드에 복사돼요`). 우측 `<Button variant="secondary" size="sm">만들기</Button>`
-3. **필터 행** — 검색 input `h-8 rounded-lg border` + Search `size-3.5` absolute `left-2.5 top-2.5`, placeholder `슬러그·목적지·메모 검색`. 상태 칩 3개(`전체 34` 활성 = `bg-secondary text-secondary-foreground`, 나머지 `border` 톤, 각 `h-8 rounded-lg px-3 text-[13px]`)
+3. **필터 행** — 검색 input `h-8 rounded-lg border` + Search `size-3.5` absolute `left-2.5 top-2.5`, placeholder `제목·슬러그·목적지·설명 검색`. 상태 칩 3개(`전체 34` 활성 = `bg-secondary text-secondary-foreground`, 나머지 `border` 톤, 각 `h-8 rounded-lg px-3 text-[13px]`)
 4. **즐겨찾기 섹션** 헤더(`text-caption text-muted-foreground font-semibold`) → 카드 행
 5. **최근 발급 섹션** → 카드 행
 
@@ -72,7 +72,8 @@
 - 좌측 `min-w-0 flex-1 flex-col gap-[3px]`
   - 1행: (즐겨찾기면) Star `size-3.5 fill-current text-primary` → 짧은 주소 `text-[15px] tracking-[-0.01em]` — **`s.orino.dev/`는 `text-muted-foreground`, 슬러그만 `font-semibold text-foreground`** → (커스텀이면) `<Badge variant="secondary">커스텀</Badge>` → 복사 `<Button variant="ghost" size="icon-xs">` + Copy `size-3`
   - 2행: 목적지 URL `text-[13px] text-muted-foreground truncate`
-  - 3행: 메모 + `<Badge variant="outline">태그</Badge>` (`text-xs`, 없으면 줄 생략)
+  - **제목이 있으면(#1424)**: 1행의 짧은 주소 자리에 제목 `text-[15px] font-semibold truncate`, 짧은 주소는 2행 앞으로 내려와 `s.orino.dev/slug · 목적지`가 된다. 복사 버튼이 복사하는 것은 여전히 짧은 주소다. 제목이 없으면 위 그대로
+  - 3행: 설명(memo) + `<Badge variant="outline">태그</Badge>` (`text-xs`, 없으면 줄 생략)
 - 우측 메타 `w-24 flex-none items-end`: 방문 수 `text-[15px] font-semibold tabular-nums`, 마지막 방문 `text-xs text-muted-foreground`
 - 우측 액션: QR `<Button variant="ghost" size="icon-sm">`, 더보기 `Ellipsis` → Menu(편집 · 목적지 수정 · 활성/비활성 · 삭제)
 - **비활성·만료 행**: `opacity-[.62]` + `<Badge variant="secondary">꺼짐</Badge>`(만료는 `만료`). **QR 버튼 없음**
@@ -85,9 +86,11 @@
 
 - **목적지 URL** — 라벨 우측 실시간 길이 미리보기: `s.orino.dev/` + `ab3k9`(예정 슬러그, `font-semibold`) + `17자` 칩(`bg-muted rounded-full px-1.5 py-0.5 text-xs tabular-nums`). **명세 §3의 17자를 화면이 계속 보여주는 장치다**
 - **OG 프리뷰**(SL-005) — `bg-muted rounded-lg p-2 flex gap-2.5`: 썸네일 `size-9 rounded-md bg-card`, 제목 `text-[13px] font-medium truncate`, 보조 `text-xs text-muted-foreground` = `프리뷰는 확인용이에요. 못 읽어도 발급은 막지 않습니다.` — **비동기로 뒤따라 채우고, 실패·지연이 제출을 막지 않는다**
+- **제목**(선택, 100자) — placeholder `목록에서 알아볼 이름 — 비우면 짧은 주소` (#1424)
+- **설명**(선택, 255자) — Textarea 2줄. 저장 필드는 `memo`다. 제목 바로 아래에 둔다 — 둘 다 링크를 알아보는 정보다
 - **커스텀 슬러그**(선택) — prefix `s.orino.dev/`가 인풋 안에(`flex h-8 items-center rounded-lg border px-2.5`, prefix `text-muted-foreground mr-1`), placeholder `비우면 5자 자동`
 - **만료**(선택) — `예: 2026-12-31`
-- **메모** + 태그 칩(선택 `secondary` / 후보 `outline` / 마지막 `+ 태그 추가`)
+- **태그** 칩(선택 `secondary` / 후보 `outline` / 마지막 `+ 태그 추가`)
 - **비밀번호 보호** — `bg-muted rounded-lg px-3 py-2.5` 안에 Lock + `비밀번호 보호 — 켜면 확인 화면을 한 번 거칩니다` + `Switch`, **기본 꺼짐**
 - footer: `취소`(outline) / `만들기`(default)
 
@@ -103,7 +106,8 @@
 본문 래퍼 `mx-auto max-w-[820px] flex-col gap-5`. 맨 위 뒤로가기 `← 링크 목록`(`text-[13px] text-muted-foreground`).
 
 1. **헤더 카드** (`bg-card ring-1 ring-foreground/10 rounded-xl p-5`, `flex gap-5`)
-   - 좌: `<Badge variant="success">활성</Badge>` + `2026.08.03 발급 · 가족`(`text-xs muted`) / 짧은 주소 `text-[28px] tracking-[-0.02em]` + `<Button variant="secondary" size="sm">복사</Button>` / 목적지 블록 `bg-muted rounded-lg p-3`: Globe + URL truncate + `<Button variant="outline" size="sm">목적지 수정</Button>`, 아래 `주소는 그대로 두고 목적지만 갈아끼웁니다. 이미 뿌린 링크가 전부 살아납니다.`(`text-xs muted`) / 메모
+   - 좌: `<Badge variant="success">활성</Badge>` + `2026.08.03 발급 · 가족`(`text-xs muted`) + 우측 `<Button variant="ghost" size="sm">제목·설명 수정</Button>`(#1424) / (제목이 있으면) 제목 `h1 text-title font-semibold` — 이때 짧은 주소는 `text-lg`로 한 단계 내려온다 / 짧은 주소 `text-[28px] tracking-[-0.02em]` + `<Button variant="secondary" size="sm">복사</Button>` / 목적지 블록 `bg-muted rounded-lg p-3`: Globe + URL truncate + `<Button variant="outline" size="sm">목적지 수정</Button>`, 아래 `주소는 그대로 두고 목적지만 갈아끼웁니다. 이미 뿌린 링크가 전부 살아납니다.`(`text-xs muted`) / 설명(memo)
+   - **제목·설명 수정 모달**(#1424): 제목 Input + 설명 Textarea, footer `저장`. 지금 값에서 시작하고, 비우고 저장하면 지운다(빈 문자열 전송). 빠른 발급 바로 만든 링크에 나중에 이름을 붙이는 자리다. 목적지 수정과 모달을 나누는 이유: 목적지 교체는 사유·이력이 따르는 일이고, 이름 고치기는 내 목록의 표기만 바꾼다
    - 우: QR 140×140 + `<Button variant="outline" size="sm">PNG 저장</Button>`
 2. **통계 카드** — 지표 3개(`총 방문` / `최근 7일` / `마지막 방문`, 숫자 `text-[28px] font-semibold tabular-nums`, 라벨 `text-xs muted`), 우측 Bot 아이콘 + `봇·프리뷰 18건은 따로 셉니다 — 통계는 참고치`. 아래 **최근 30일 일별 막대**: 높이 120px, `flex items-end gap-[3px]`, 막대 `flex-1 rounded-t-[2px]`, 값 있는 날 `bg-primary` / 없는 날 `bg-muted`. 축 라벨 3개(`시작일 / 중간 / 오늘`)
 3. **유입 경로**(SL-016) — 라벨 + 값(tabular) + 진행바(`h-1.5 rounded-full bg-muted` 위 `bg-primary`). **도메인 수준까지만**
