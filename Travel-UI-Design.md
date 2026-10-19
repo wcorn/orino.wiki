@@ -288,7 +288,7 @@
 
 **계획** (섹션 제목 `text-caption font-semibold text-muted-foreground` "계획")
 - 제목 `FormField` + `Input`
-- 날짜 `Select`(1일차~N일차 + `보관함 (미배정)`) / 시작 시각 `Input type="time"` — `flex gap-3`, 각 `flex-1`
+- 날짜 `Select`(1일차~N일차 + `보관함 (미배정)`) / 시작 시각 `TimeInput`(24시간제, 숫자만 입력 → `14:30`. 브라우저 `type="time"`은 한국어 로캘에서 오전/오후를 고르게 해서 쓰지 않는다 — #1430) — `flex gap-3`, 각 `flex-1`
 - 장소 블록(장소 있을 때): `rounded-xl border bg-card p-3 flex flex-col gap-2.5`
   - `MapPin` 15 `text-primary` + 이름 `text-[15px] font-medium` / 주소 `text-xs muted` / `Clock` 11 + 영업시간 / `Phone` 11 + 전화번호
   - 이름 행 우측 `Button variant=ghost size=sm` **"장소 변경"** → S-06 교체 모드(`?replace=`). 고르는 즉시 저장된다 — 폼의 저장 버튼과 별개다(#1396)
