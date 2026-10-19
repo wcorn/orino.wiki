@@ -361,7 +361,7 @@ ConfirmDialog 본문: "잘리는 날짜의 일정 4개가 미배정 보관함으
 ### DELETE `/api/travel/activities/{activityId}`
 예약 알림을 `CANCELED`로 전이시킨다.
 
-> **실행취소(§1.9)는 서버 기능이 아니다.** FE가 스낵바 5초 동안 요청을 보류하고 낙관적으로만 지운다. 취소하면 요청 자체가 나가지 않는다. 화면 이탈·언마운트 시에는 보류 중인 요청을 즉시 flush한다. (소프트 삭제·복원 API를 두지 않는 이유는 [결정 기록 D-4](Travel-Open-Items))
+> **삭제·보관함 이동은 누르는 즉시 요청을 보낸다**(#1432). 실행취소는 없다 — 예전에는 FE가 스낵바 5초 동안 요청을 보류했는데 없앴다([결정 기록 D-5](Travel-Open-Items)). FE는 행을 낙관적으로 먼저 빼고, 실패하면 되돌린다. 소프트 삭제·복원 API는 두지 않는다.
 
 ### PUT `/api/travel/trips/{tripId}/activities/order`
 드래그 결과를 **한 번에** 반영한다. 순서 변경과 날짜 이동이 같은 요청이다.
@@ -841,7 +841,7 @@ Google이 주는 것은 사진 **리소스 이름**(`places/X/photos/Y`)이고 �
 
 ### DELETE `/api/travel/prep/items/{itemId}`
 
-즉시 삭제(하드). 되돌리기는 **FE의 5초 대기**로 한다 — 5초 안에 되돌리면 요청 자체가 나가지 않는다(일정 삭제와 같은 `useUndoableAction` 경로).
+즉시 삭제(하드). FE는 누르는 즉시 이 요청을 보낸다(#1432) — 예전의 5초 대기·실행취소는 없앴다. 항목은 낙관적으로 먼저 빼고 실패하면 되돌린다.
 
 ### PUT `/api/travel/trips/{tripId}/prep/order`
 
